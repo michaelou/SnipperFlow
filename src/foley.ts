@@ -104,7 +104,8 @@ const places=[
   [3.4,.42,1900,8,.3,1.9,.42],  // distant mesas
   [4.2,.55,1400,10,.4,2.7,.42], // snow and mountains
   [3,.95,4600,22,.03,.75,.5],   // dense wet high-rises
-  [1.9,.45,1700,7,.12,1.1,.34]  // open bay
+  [1.9,.45,1700,7,.12,1.1,.34], // open bay
+  [3.8,.6,2000,11,.45,2.4,.5]   // stepped walls of an open pit
 ]
 export function space(sr:number,map:number):[Wave,Wave]{
   const [tail,level,bright,count,first,last,slap]=places[map]

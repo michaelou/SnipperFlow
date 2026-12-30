@@ -1,6 +1,8 @@
 import * as T from 'three'
 import {Model,pipe,oval,cube,lamp} from './model'
 import {harbor} from './harbor'
+import {canyon} from './canyon'
+import {debris} from './debris'
 import {skies,type Contract} from './content'
 
 const V=T.Vector3, dark=0x252f39, ivory=0xe6dcc6
@@ -234,24 +236,8 @@ function district(scene:T.Scene,id:number){
     car.box(2.46,.78,s*.71,.04,.22,.46,0xffefbf,cube,lamp)
   }
   scene.add(yard.bake(),car.bake(false))
-  const bits=Array.from({length:24},()=>{
-    const shape=new T.Mesh(new T.BoxGeometry(.045,.07,.065),new T.MeshBasicMaterial({color:ivory}))
-    scene.add(shape);shape.visible=false
-    return {shape,v:new V()}
-  })
-  let age=2
-  return {sky,yard,obstacles,cover:[yard,car] as T.Object3D[],
-    burst(p:T.Vector3){
-      age=0
-      for(const {shape,v} of bits){shape.position.copy(p);v.set(Math.random()*4-2,Math.random()*3,Math.random()*4-2)}
-    },
-    dust(dt:number){
-      age+=dt
-      for(const {shape,v} of bits){
-        shape.visible=age<.8
-        shape.position.addScaledVector(v,dt);v.y-=9*dt;shape.rotation.x+=dt*13
-      }
-    },
+  const {burst,dust}=debris(scene,ivory)
+  return {sky,yard,obstacles,cover:[yard,car] as T.Object3D[],burst,dust,
     update(t:number){
       car.position.set(island?200:(t*5+12)%110-55,0,-73)
       if(ice){
@@ -261,13 +247,15 @@ function district(scene:T.Scene,id:number){
     }
   }
 }
+type Place={sky:T.Texture,yard:Model,obstacles:T.Box3[],cover:T.Object3D[],burst(p:T.Vector3,size?:number):void,dust(dt:number):void,
+  update(t:number):void,lanes?:number[][],long?:boolean,breeze?(x:number,z:number):void}
 export function world(scene:T.Scene,c:Contract,quality:number){
-  const base=c.map?district(scene,c.map):harbor(scene)
+  const long=c.map===6,base:Place=long?canyon(scene):c.map?district(scene,c.map):harbor(scene)
   const climate=c.weather,rain=climate===2,snow=climate===4
   const tint=[0xffffff,0xffc28e,0xa0b0d7,0xcddef5,0xc4d3ff,0x596da0][climate]
   const skyColor=[0xb7cfe0,0xfcb689,0x526581,0xc5cfd7,0xc5d5e8,0x131e3b][climate]
   scene.background=new T.Color(skyColor)
-  scene.fog=new T.FogExp2(skyColor,[.0021,.0026,.0048,.009,.0054,.003][climate])
+  scene.fog=new T.FogExp2(skyColor,[.0021,.0026,.0048,.009,.0054,.003][climate]*(long?.2:1))
   const sun=scene.children.find(o=>o instanceof T.DirectionalLight) as T.DirectionalLight
   const size=[512,1024,2048,4096][quality]
   sun.shadow.mapSize.set(size,size);sun.color.setHex(tint)
@@ -292,8 +280,9 @@ export function world(scene:T.Scene,c:Contract,quality:number){
   geometry.setAttribute('position',new T.BufferAttribute(particles,3))
   const drops=rain?new T.LineSegments(geometry,new T.LineBasicMaterial({color:0xc2e3ff,opacity:.28,transparent:true,depthWrite:false})):
     new T.Points(geometry,new T.PointsMaterial({size:.146,opacity:.83,transparent:true,depthWrite:false}))
+  drops.position.y=long?40:0
   if(count)scene.add(drops)
-  const frames=new Model()
+  const frames=new Model(),front=long?-333:-46
   const props:T.Mesh[]=[]
   function prop(x:number,y:number,z:number,kind:string,shape:T.BufferGeometry,color:number){
     const mesh=new T.Mesh(shape,new T.MeshBasicMaterial({color}))
@@ -302,22 +291,25 @@ export function world(scene:T.Scene,c:Contract,quality:number){
   }
   if(c.range){
     for(let i=0;i<10;i++){
-      const p=prop((i%5-2)*(i<5?9:13),2,i<5?-50:-81,'Plate',new T.CircleGeometry(1.34,48),0xff6327)
-      for(const r of [.97,.66,.29]){
-        const ring=new T.Mesh(new T.CircleGeometry(r,48),new T.MeshBasicMaterial({color:r===.66?0x1d2124:ivory}))
+      // The long range sets one plate every 33 metres out to 600.
+      const p=long?prop([-22,30,-58,8,80,-34,24,-6,40,-20][i],1.5,-plates[i],'Plate',new T.CircleGeometry(.8,48),0xff6327):
+        prop((i%5-2)*(i<5?9:13),2,i<5?-50:-81,'Plate',new T.CircleGeometry(1.34,48),0xff6327)
+      if(long)p.scale.z=4
+      for(const r of long?[.58,.39,.17]:[.97,.66,.29]){
+        const ring=new T.Mesh(new T.CircleGeometry(r,48),new T.MeshBasicMaterial({color:r===.66||r===.39?0x1d2124:ivory}))
         ring.position.z=(1-r)*.05;p.add(ring)
       }
     }
   }else for(const x of [-17,0,17]){
     for(const s of [-1,1]){
-      frames.box(x+1.46*s,1.31,-46,.14,2.62,.21,dark)
-      frames.box(x,1.19+1.16*s,-46,3,.12,.19,dark)
+      frames.box(x+1.46*s,1.31,front,.14,2.62,.21,dark)
+      frames.box(x,1.19+1.16*s,front,3,.12,.19,dark)
     }
-    frames.box(x,2.7,-46,3.41,.2,.84,dark)
+    frames.box(x,2.7,front,3.41,.2,.84,dark)
 
-    prop(x,1.15,-46,'Window',new T.BoxGeometry(2.8,2.3,.08),0x5d8796)
-    prop(x,2.5,-46,'Light',new T.BoxGeometry(1.35,.24,.25),0xffefba)
-    prop(x+2,.36,-46,'Bottle',new T.LatheGeometry([[0,-.36],[.18,-.36],[.18,.16],[.075,.26],[.075,.49],[0,.49]].map(([r,y])=>new T.Vector2(r,y))),0x2d6839)
+    prop(x,1.15,front,'Window',new T.BoxGeometry(2.8,2.3,.08),0x5d8796)
+    prop(x,2.5,front,'Light',new T.BoxGeometry(1.35,.24,.25),0xffefba)
+    prop(x+2,.36,front,'Bottle',new T.LatheGeometry([[0,-.36],[.18,-.36],[.18,.16],[.075,.26],[.075,.49],[0,.49]].map(([r,y])=>new T.Vector2(r,y))),0x2d6839)
   }
   if(!c.range)scene.add(frames.bake())
   let prev=0
@@ -338,6 +330,8 @@ export function world(scene:T.Scene,c:Contract,quality:number){
     }
   }}
 }
+// Horizontal distance to each plate on the long range.
+export const plates=[300,334,366,372,412,446,462,502,548,596]
 export function dispose(root:T.Object3D){
   root.traverse(o=>{
     if(o instanceof T.DirectionalLight)o.shadow.dispose()

@@ -188,6 +188,17 @@ export class Actor{
   go(plan:Plan,path:T.Vector3[]){
     this.plan=plan;this.path=path;this.goal.copy(path[path.length-1]??this.body.position)
   }
+  // Look a moment ahead, then put everything back.
+  remember(){
+    const position=this.body.position.clone(),turn=this.body.rotation.y,path=[...this.path],velocity=this.velocity.clone()
+    const {beat,plan,crouch,lean,stagger,moving}=this,clips=this.actions.map(a=>[a.time,a.weight,a.timeScale])
+    return ()=>{
+      this.body.position.copy(position);this.body.rotation.y=turn;this.path=path;this.velocity.copy(velocity)
+      Object.assign(this,{beat,plan,crouch,lean,stagger,moving})
+      this.actions.forEach((a,i)=>{[a.time,a.weight,a.timeScale]=clips[i]})
+    }
+  }
+  get drift(){return this.velocity}
   private walk(dt:number){
     const p=this.body.position,run=this.plan!=='return'
     let left=(this.wounded?this.wounded.pace:run?3+this.id%3*.25:1.25)*dt

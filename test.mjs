@@ -36,6 +36,15 @@ try{
     const [x,y]=window.marks[index]
     document.getElementById('world').dispatchEvent(new MouseEvent('mousedown',{button,clientX:x,clientY:y}))
   },[index,button])
+  // Watch a mark for a moment and fire where they will be when the round lands.
+  const lead=index=>page.evaluate(async index=>{
+    const [x,y]=window.marks[index],start=performance.now()
+    while(performance.now()-start<250)await new Promise(requestAnimationFrame)
+    const seconds=(performance.now()-start)/1000
+    const next=[...window.marks].sort((a,b)=>Math.hypot(a[0]-x,a[1]-y)-Math.hypot(b[0]-x,b[1]-y))[0]??[x,y]
+    const ahead=.13/seconds,step=[next[0]-x,next[1]-y],steady=Math.hypot(...step)<30?ahead:0
+    document.getElementById('world').dispatchEvent(new MouseEvent('mousedown',{button:0,clientX:next[0]+step[0]*steady,clientY:next[1]+step[1]*steady}))
+  },index)
   await page.keyboard.down('Shift')
   const wide=async()=>page.waitForFunction(()=>window.marks.length===10&&document.querySelector('#guide').textContent.includes('RMB Scope'))
   await aim(0,2)
@@ -51,16 +60,24 @@ try{
   await page.mouse.click(683,384,{button:'right'})
   await wide()
   console.log('Identification and scope exits passed.')
-  // A truck or forklift can cross a sightline after the round starts.
-  // Verify a blocked shot costs ammo, then use a different stationary mark.
-  for(let i=0;i<3;i++){
-    await aim(i,2)
+  // Rounds take time to arrive, so scope in on marks until one stands still.
+  // A passing vehicle can block the shot. That costs ammo and pays nothing.
+  await page.keyboard.up('Shift')
+  for(let i=0,shots=0;i<30&&shots<4;i++){
+    await aim(i%10,2)
     await page.waitForSelector('#intel strong')
+    if(!/STATIONARY/i.test(await page.innerText('#intel'))){
+      await page.keyboard.press('q');await wide();continue
+    }
+    await page.keyboard.down('Shift')
+    await page.waitForTimeout(250)
     await page.mouse.down()
     await page.mouse.up()
-    await page.waitForFunction(()=>!document.querySelector('#skip').hidden||document.querySelector('#toast').textContent==='Shot blocked')
+    shots++
+    await page.waitForFunction(()=>!document.querySelector('#skip').hidden||/^(Shot blocked|Miss)/.test(document.querySelector('#toast').textContent))
+    await page.keyboard.up('Shift')
     if(await page.isVisible('#skip'))break
-    await page.waitForFunction(n=>Number(document.querySelector('#ammo strong').textContent)===n,4-i)
+    await page.waitForFunction(n=>Number(document.querySelector('#ammo strong').textContent)===n,5-shots)
     assert.equal(await page.textContent('#payout'),'$0')
     await page.keyboard.press('q')
     await wide()
@@ -70,7 +87,6 @@ try{
   await page.keyboard.press('Space')
   await page.waitForFunction(()=>document.querySelector('#count').textContent.startsWith('01'))
   console.log('Scoped hit and cinematic skip passed.')
-  await page.keyboard.up('Shift')
   await page.keyboard.press('q')
   await page.waitForFunction(()=>window.marks.length===9)
   await page.keyboard.press('p')
@@ -95,7 +111,7 @@ try{
       await page.keyboard.press('r')
       await page.waitForFunction(()=>document.querySelector('#ammo strong').textContent==='05')
     }
-    await aim(turn%state.marks,0)
+    await lead(turn%state.marks)
     await page.waitForFunction(n=>parseInt(document.querySelector('#ammo strong').textContent)!==n,state.ammo||5,{timeout:10000})
     assert.equal(await page.isVisible('#skip'),false)
   }
