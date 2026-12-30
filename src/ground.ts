@@ -1,6 +1,6 @@
 import * as T from 'three'
 
-const cell=.5,left=-70,back=-134,columns=280,rows=180
+const cell=.5
 // Scenery up to 14 m is stored as 32 height bands per cell.
 const ceiling=14,band=ceiling/32
 export type Spot={x:number,z:number}
@@ -9,14 +9,23 @@ type Accept=(x:number,z:number,index:number)=>boolean
 // A walkable map of the location, read from the scenery itself. People use it
 // to run around obstacles, to see each other, and to get out of the shooter's view.
 export class Ground{
-  private solid=new Uint8Array(columns*rows)
-  private sight=new Uint8Array(columns*rows)
-  private bands=new Int32Array(columns*rows)
-  private shade=new Int8Array(columns*rows)
-  private from=new Int32Array(columns*rows)
-  private queue=new Int32Array(columns*rows)
-  constructor(yard:T.Object3D,private eye:T.Vector3){
-    const a=new T.Vector3(),b=new T.Vector3(),c=new T.Vector3(),rough=new Uint8Array(columns*rows)
+  private solid:Uint8Array
+  private sight:Uint8Array
+  private bands:Int32Array
+  private shade:Int8Array
+  private from:Int32Array
+  private queue:Int32Array
+  private left:number
+  private back:number
+  private columns:number
+  private rows:number
+  constructor(yard:T.Object3D,private eye:T.Vector3,private long=false){
+    this.left=long?-130:-70;this.back=long?-645:-134
+    const columns=this.columns=long?520:280,rows=this.rows=long?720:180,size=columns*rows
+    this.solid=new Uint8Array(size);this.sight=new Uint8Array(size);this.bands=new Int32Array(size)
+    this.shade=new Int8Array(size);this.from=new Int32Array(size);this.queue=new Int32Array(size)
+    const right=this.left+columns*cell,front=this.back+rows*cell
+    const a=new T.Vector3(),b=new T.Vector3(),c=new T.Vector3(),rough=new Uint8Array(size)
     yard.updateMatrixWorld(true)
     yard.traverse(o=>{
       if(!(o instanceof T.Mesh))return
@@ -25,7 +34,7 @@ export class Ground{
       for(let i=0;i<n;i+=3){
         read(a,i);read(b,i+1);read(c,i+2)
         const low=Math.min(a.y,b.y,c.y),high=Math.max(a.y,b.y,c.y)
-        if(high<.3||low>ceiling)continue
+        if(high<.3||low>ceiling||Math.max(a.x,b.x,c.x)<this.left||Math.min(a.x,b.x,c.x)>right||Math.max(a.z,b.z,c.z)<this.back||Math.min(a.z,b.z,c.z)>front)continue
         // Sample each triangle finely enough that no cell is skipped.
         const steps=Math.max(1,Math.ceil(Math.max(a.distanceTo(b),b.distanceTo(c),c.distanceTo(a))/.4))
         for(let u=0;u<=steps;u++)for(let v=0;v<=steps-u;v++){
@@ -47,11 +56,11 @@ export class Ground{
     }
   }
   private at(x:number,z:number){
-    const i=Math.floor((x-left)/cell),j=Math.floor((z-back)/cell)
-    return i<0||j<0||i>=columns||j>=rows?-1:j*columns+i
+    const i=Math.floor((x-this.left)/cell),j=Math.floor((z-this.back)/cell)
+    return i<0||j<0||i>=this.columns||j>=this.rows?-1:j*this.columns+i
   }
-  private x(k:number){return left+(k%columns+.5)*cell}
-  private z(k:number){return back+(Math.floor(k/columns)+.5)*cell}
+  private x(k:number){return this.left+(k%this.columns+.5)*cell}
+  private z(k:number){return this.back+(Math.floor(k/this.columns)+.5)*cell}
   open(x:number,z:number){const k=this.at(x,z);return k>=0&&!this.solid[k]}
   // March along the floor. Used for both eyesight and straight walking lines.
   private clear(ax:number,az:number,bx:number,bz:number,map:Uint8Array){
@@ -83,10 +92,10 @@ export class Ground{
     }
     return this.shade[k]>0
   }
-  readonly exit:Accept=(x,z)=>Math.abs(x)>50||z<-128
+  readonly exit:Accept=(x,z)=>this.long?Math.abs(x)>108||z<-634:Math.abs(x)>50||z<-128
   // The shortest walk to the first cell that qualifies.
   route(start:Spot,accept:Accept):T.Vector3[]|undefined{
-    const {from,queue,solid}=this
+    const {from,queue,solid,columns,rows}=this
     from.fill(-1)
     const first=this.at(start.x,start.z)
     if(first<0)return

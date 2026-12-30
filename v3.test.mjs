@@ -47,7 +47,7 @@ assert.ok(injury('head',[],1).bonus>injury('torso',['Heart'],1).bonus)
 // Nerves fray with difficulty, distance calms, and subsonic rounds go unheard.
 for(let d=1;d<5;d++)assert.ok(scare('near',1,d)>scare('near',1,d-1))
 assert.ok(scare('near',1,1)>1&&scare('near',6,1)<.25)
-assert.equal(scare('shot',0,2,true),0)
+assert.equal(scare('shot',0,2,0),0)
 assert.equal(leaves(0,5,5000),false)
 assert.equal(leaves(1,1,300),false)
 assert.equal(leaves(1,2,300),true)

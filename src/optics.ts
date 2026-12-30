@@ -3,7 +3,8 @@ import {career,cash} from './profile'
 import type {Actor} from './actors'
 
 const gold='#ffad39'
-export function optics(ctx:CanvasRenderingContext2D,camera:T.PerspectiveCamera,actors:Actor[],point:T.Vector2,zoom:number,steady:boolean,scan:boolean,flash:number,difficulty:number,gun:number,breath:number,rain:boolean,time:number){
+export function optics(ctx:CanvasRenderingContext2D,camera:T.PerspectiveCamera,actors:Actor[],point:T.Vector2,zoom:number,steady:boolean,scan:boolean,flash:number,difficulty:number,gun:number,breath:number,rain:boolean,time:number,
+  scope:{mil:number,dial:{up:number,right:number},wind:{x:number},winded:boolean,show:boolean}){
   const w=innerWidth,h=innerHeight,x=point.x,y=point.y
   const rad=Math.min(w,h)*.47
   ctx.clearRect(0,0,w,h)
@@ -53,15 +54,21 @@ export function optics(ctx:CanvasRenderingContext2D,camera:T.PerspectiveCamera,a
       line(x,y+4*s,x,y+r,1.3,ink)
       line(x+r*.51,y,x+r,y,5,ink)
       line(x,y+r*.51,x,y+r,s===1?5:1.4,ink)
-      for(let j=1;j<=10;j++){
-        const d=r*.045*j,t=j%2===0?7:3.5
+      // True mil marks: they spread apart as the magnification rises.
+      const every=scope.mil<9?2:1
+      for(let j=every;j*scope.mil<rad*.5;j+=every){
+        const d=j*scope.mil*s,t=j%10===0?11:j%(every*5)===0||j%(every*2)===0?7:3.5
         line(x+d,y-t,x+d,y+t,1.3,ink)
         line(x-t,y+d,x+t,y+d,1.3,ink)
       }
     }
     ring(2.2,2,'#1d0e06');ring(1,2.4,'#ff401e')
     label(zoom+'×',x-rad*.33,y+rad*.71,'white')
-    label(steady?'STEADY '+breath.toFixed(1)+'s':'SHIFT • STEADY',x+rad*.27,y+rad*.71,steady?gold:'white')
+    label(scope.winded?'OUT OF BREATH':steady?'STEADY '+breath.toFixed(1)+'s':'SHIFT • STEADY',x+rad*.27,y+rad*.71,scope.winded?'#ff785e':steady?gold:'white')
+    if(scope.show){
+      const {up,right}=scope.dial,way=(v:number,plus:string,minus:string)=>v?(v>0?plus:minus)+Math.abs(v).toFixed(1):'0.0'
+      label('DIAL '+way(up,'↑','↓')+' '+way(right,'→','←')+'  •  WIND '+(scope.wind.x>0?'→':'←')+' '+Math.abs(scope.wind.x).toFixed(1)+' M/S',x,y+rad*.84,gold)
+    }
   }else{
     for(const d of [-1,1]){
       for(const size of [4,2]){

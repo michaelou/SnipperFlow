@@ -11,7 +11,7 @@ function fresh(){
     cash:0,total:0,best:0,kills:0,shots:0,missions:0,wins:0,civilians:0,
     timed:false,camera:'valuable',volume:60,muted:false,sensitivity:100,assist:true,radio:true,
     version:3,xp:0,gun:0,owned:[0],tiers:zeros(10),purchased:zeros(10),slots:[null,null,null] as (Kit|null)[],
-    daily:'',ratings:zeros(30),records:zeros(30),mapBest:zeros(6),modes:zeros(7),mastery:zeros(8),
+    daily:'',ratings:zeros(30),records:zeros(30),mapBest:zeros(7),modes:zeros(7),mastery:zeros(8),
     perfect:0,moving:0,far:0,streak:0,broken:0,dailies:0,rangeBest:0,expert:0,headshots:0,waves:0,
     map:0,difficulty:1,climate:1,mode:0,angle:0,duration:1,shake:1,quality:2,gore:2
   }
@@ -24,9 +24,12 @@ export function decode(input:unknown):Profile{
   const src=input as Record<string,unknown>,p=fresh()
   if(src.version!==3&&(!Array.isArray(src.gear)||src.version!==undefined))return fail()
   for(const key of ['cash','total','kills','shots','missions','wins','civilians','best'])if(!bounded(src[key]))return fail()
-  const limits:Record<string,number>={volume:100,sensitivity:200,gun:7,map:5,difficulty:4,climate:5,mode:6,angle:4,duration:2,shake:2,quality:3,gore:2}
+  const limits:Record<string,number>={volume:100,sensitivity:200,gun:7,map:6,difficulty:4,climate:5,mode:6,angle:4,duration:2,shake:2,quality:3,gore:2}
   for(const key of Object.keys(p) as (keyof Profile)[]){
-    const value=src[key],base=p[key]
+    const base=p[key]
+    let value=src[key]
+    // Saves from before Copper Canyon hold one record fewer.
+    if(key==='mapBest'&&Array.isArray(value)&&value.length===6)value=[...value,0]
     if(value===undefined||key==='slots')continue
     if(typeof base==='number'&&!bounded(value,limits[key]))return fail()
     if(typeof base==='boolean'&&typeof value!=='boolean')return fail()
@@ -92,13 +95,13 @@ export function awards(){
     ['Collector',c.owned.length===8,'Own all rifles'],['Test pilot',c.rangeBest===10,'Clear the range in ten shots'],
     ['Headhunter',c.headshots>=25,'Land 25 headshots'],['Holdout',c.waves>=5,'Reach wave 5 in Endless'],
     ['Demolition',c.broken>=15,'Break 15 props'],['On call',c.dailies>=1,'Finish a daily contract'],
-    ['All terrain',c.mapBest.every(Boolean),'Earn a payout on every map'],['Expert',c.expert>0,'Win on Expert or Elite'],
+    ['All terrain',c.mapBest.slice(0,6).every(Boolean),'Earn a payout on all six campaign maps'],['Expert',c.expert>0,'Win on Expert or Elite'],
     ['Star player',stars>=45,'Earn 45 stars'],['Completionist',stars===90,'Earn all 90 stars']
   ] as [string,boolean,string][]
 }
 export function settle(c:Profile,m:Contract,r:Result){
   if(m.range){
-    if(r.won&&(!c.rangeBest||r.shots<c.rangeBest))c.rangeBest=r.shots
+    if(r.won&&m.map!==6&&(!c.rangeBest||r.shots<c.rangeBest))c.rangeBest=r.shots
     return {bonus:0,xp:0,payout:0}
   }
   const first=m.index!==undefined&&!c.ratings[m.index]

@@ -12,7 +12,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build && node pack.mjs",
-    "test": "node test.mjs && node v3.test.mjs"
+    "test": "node range.test.mjs && node test.mjs && node v3.test.mjs"
   },
   "private": true,
   "devDependencies": {

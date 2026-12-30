@@ -53,7 +53,7 @@ export function activity(scene:T.Scene){
   scene.add(stack.bake(),forklift)
   return {
     forklift,
-    burst(point:T.Vector3){
+    burst(point:T.Vector3,_size=1){
       for(const {sprite,v} of grit){
         sprite.position.copy(point)
         v.set((Math.random()-.5)*2,Math.random()*1.7,(Math.random()-.5)*2)

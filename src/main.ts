@@ -1,6 +1,6 @@
 import {WebGLRenderer,Texture} from 'three'
 import {Rifle} from './rifle'
-import {type Contract,type Kit,campaign,maps,skies,gates,weather,defaults,difficulties,modes,identities,classes,aliases,files,bounties,upgrades,equipment,rifles,stopping,objective,quick,daily,stars} from './content'
+import {type Contract,type Kit,campaign,maps,skies,gates,weather,defaults,difficulties,modes,identities,classes,aliases,files,bounties,upgrades,equipment,rifles,stopping,canyon,objective,quick,daily,stars} from './content'
 import {pad,level,settle,awards,decode,restore,storageIssue,exportSave} from './profile'
 import './style.css'
 import {createIcons,createElement, Scan,Layers,Trophy,Banknote,Volume2,VolumeX,Maximize,Minimize,Crosshair,ChevronsRight,Map,ChartNoAxesColumn,Settings,MapPin,ChevronRight,X} from 'lucide'
@@ -158,18 +158,18 @@ function filesPanel(back:()=>void){
   $('back').onclick=back
 }
 let loadedTiles=false
-function mapTiles(map:number){
+function mapTiles(map:number,count=maps.length){
   if(!loadedTiles){
     skies.forEach((url,i)=>dialog.style.setProperty('--map'+i,'url('+url+')'))
     loadedTiles=true
   }
-  return '<div class="tiles">'+maps.map((name,i)=>'<button data-map="'+i+'" class="tile '+(map===i?'selected':'')+'" style="background-image:linear-gradient(0deg,#000d,#1115),var(--map'+i+')"><b>'+name+'</b><small>'+
-    (gates[i]>level()?'Level '+gates[i]:c.ratings.slice(i*5,i*5+5).reduce((a,b)=>a+b,0)+' / 15 ★')+'</small></button>').join('')+'</div>'
+  return '<div class="tiles">'+maps.slice(0,count).map((name,i)=>'<button data-map="'+i+'" class="tile '+(map===i?'selected':'')+'" style="background-image:linear-gradient(0deg,#000d,#1115),var(--map'+i+')"><b>'+name+'</b><small>'+
+    (gates[i]>level()?'Level '+gates[i]:i===canyon?'300–600 m':c.ratings.slice(i*5,i*5+5).reduce((a,b)=>a+b,0)+' / 15 ★')+'</small></button>').join('')+'</div>'
 }
 function campaignPanel(map=Math.floor(Math.max(0,c.ratings.findIndex(x=>!x))/5)){
   const open=gates[map]<=level()
   panel('Campaign','Black Tide  /  '+c.ratings.filter(Boolean).length+' of 30 complete',
-    '<div class="wide">'+mapTiles(map)+'<small>'+maps[map]+'  /  '+difficulties[campaign[map*5].difficulty]+'</small>'+
+    '<div class="wide">'+mapTiles(map,6)+'<small>'+maps[map]+'  /  '+difficulties[campaign[map*5].difficulty]+'</small>'+
     (open?'':'<p>Unlock at level '+gates[map]+'. Free Hunt and daily contracts also earn XP.</p>')+
     campaign.slice(map*5,map*5+5).map((m,j)=>{
       const i=m.index!,earned=c.ratings[i]
@@ -229,10 +229,11 @@ function armory(gun=c.gun){
     '<div class="wide split"><div><div id="display"><small>Drag to rotate</small></div><div id="rack">'+
     rifles.map(([name,price],i)=>'<button data-gun="'+i+'" class="chip '+(i===gun?'selected':'')+'">'+name+'<small>'+
       (i===c.gun?'Equipped':c.owned.includes(i)?'Owned':cash(price))+'</small></button>').join('')+'</div>'+
-    group(action('equip',owned?(c.gun===gun?'Equipped':'Equip'):'Buy '+cash(price))+action('range','Test at range',false))+
-    '<div class="skills">'+meter('Precision',spec.accuracy)+meter('Speed',spec.rate)+meter('Stability',spec.stability)+'</div>'+
+    group(action('equip',owned?(c.gun===gun?'Equipped':'Equip'):'Buy '+cash(price))+action('range','Test at range',false))+action('distance','Long range practice  /  300–600 m',false)+
+    '<p>'+spec.role+'.</p><div class="skills">'+meter('Precision',spec.accuracy)+meter('Speed',spec.rate)+meter('Stability',spec.stability)+'</div>'+
     row(spec.name+'  /  '+c.mastery[gun]+' marks',spec.capacity+' rounds • '+spec.reload.toFixed(2)+'s reload')+
-    row('One-shot kill',stopping[spec.power])+
+    row('One-shot kill',stopping[spec.power])+row('Muzzle speed',spec.speed+' m/s')+row('Group at 300 m',Math.round(spec.spread*60)+' cm')+
+    row('Pierces',spec.pierce<1?'Thin sheet':spec.pierce<3?'Crates and barriers':'Containers and vehicles')+row('Report',spec.noise<.6?'Suppressed':spec.noise>1.5?'Deafening':'Loud')+
     '</div><div><small>Shared upgrades  /  '+c.purchased.reduce((a,b)=>a+b,0)+' of '+upgrades.reduce((sum,u)=>sum+u[2].length-1,0)+'</small>'+
     upgrades.map(([name,desc,values,base,suffix],i)=>{
       const n=c.purchased[i],next=values[n+1],cost=base*(n+1)
@@ -248,6 +249,7 @@ function armory(gun=c.gun){
   }
   $('kits').onclick=loadouts
   $('range').onclick=()=>start({...quick(2,0,0,0),range:true,goal:10,name:'Practice range'},k)
+  $('distance').onclick=()=>start({...quick(canyon,0,0,0),range:true,goal:10,name:'Long range practice'},k)
   each('gun',armory)
   each('up',i=>{
     c.cash-=upgrades[i][3]*(c.purchased[i]+1)
@@ -293,6 +295,7 @@ function pause(){
   panel('Paused',maps[mission.map]+' / '+mission.name,'<p>'+objective(mission)+'. '+rules[mission.difficulty]+'</p>'+
     '<p>Right-click or press Q to toggle the scope. Esc leaves the scope first. Hold over a person to identify them. Scroll to zoom, hold Shift to steady, left-click to fire, R to reload and V to replay. Orange helmets indicate civilians.</p>'+
     '<p>Loud shots, near misses and bodies scare people. Head, neck and vital hits kill. Other hits leave a wounded mark who limps away and may bleed out for half the bounty.</p>'+
+    (mission.map===canyon?'<p>At this range rounds drop and drift. Scan a mark for the dial setting, turn the scope with the arrow keys, and aim ahead of anyone moving. Press 0 to return to zero.</p>':'')+
     action('resume','Resume')+(mission.mode===6?action('bank','Bank hunt',false):'')+action('options','Settings',false)+action('exit','Abandon mission',false),resume)
   $('resume').onclick=resume
   if(mission.mode===6)$('bank').onclick=()=>game!.bank()

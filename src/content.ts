@@ -1,8 +1,11 @@
-export const maps=['The Harbor','Downtown','Desert Outpost','Alpine Base','Neon District','Private Island']
+export const maps=['The Harbor','Downtown','Desert Outpost','Alpine Base','Neon District','Private Island','Copper Canyon']
 export const skies=['./horizon.png','./city.png','./desert.png','./alpine.png','./neon.png','./island.png']
-export const gates=[1,3,6,10,15,20]
+// The canyon shares the desert panorama, so the portable file embeds it once.
+skies.push(skies[2])
+export const canyon=6
+export const gates=[1,3,6,10,15,20,5]
 export const weather=['Clear','Sunset','Heavy rain','Fog','Snow','Night']
-export const defaults=[1,0,0,4,2,0]
+export const defaults=[1,0,0,4,2,0,0]
 export const difficulties=['Recruit','Regular','Professional','Expert','Elite']
 export const modes=['Free Hunt','Bounty Hunter','Most Wanted','Against the Clock','Silent Contract','Perfect Shot','Endless']
 export const identities=['Dax Mercer','Oren Bell','Tomas Reed','Anton Lenz','Leo Novak','Dario Beck','Viktor Kovac','Bruno Voss','Elias Maren','Silas Kane']
@@ -27,13 +30,25 @@ export const rankFor=(level:number)=>ranks[[1,5,10,15,20,30,40,50].filter(x=>lev
 export const rifles=[
   ['M24',0,70,45,65,5,0x676649,1],
   ['Scout',8000,68,75,72,6,0x556875,1],
-  ['SVD',18000,78,85,67,10,0x874329,1],
+  ['SVD',18000,77,85,67,10,0x874329,1],
   ['M40',30000,82,55,78,6,0xa48b66,1],
   ['AWM',50000,90,50,85,5,0x536242,2],
   ['SR-25',75000,86,88,75,12,0x43494b,1],
   ['M82',120000,92,60,65,10,0x988774,3],
   ['Intervention',200000,98,65,95,7,0x635653,2]
 ] as const
+// What leaves each barrel: speed in m/s, drag, how far the report carries,
+// metres of cover a round can pierce, and the job the rifle is best at.
+export const loads=[
+  {speed:790,drag:.00075,noise:1,pierce:.3,role:'All-rounder with an honest trajectory'},
+  {speed:730,drag:.0009,noise:.3,pierce:.2,role:'Suppressed. Marks barely hear it, but rounds drop early'},
+  {speed:830,drag:.00085,noise:1,pierce:.5,role:'Quick follow-up shots from a ten-round magazine'},
+  {speed:800,drag:.0007,noise:1,pierce:.3,role:'Tight groups for patient shooters'},
+  {speed:910,drag:.0005,noise:1.15,pierce:1.8,role:'Flat-shooting magnum. Pierces crates and barriers'},
+  {speed:785,drag:.00075,noise:.9,pierce:.4,role:'Fastest fire and the largest magazine'},
+  {speed:850,drag:.00045,noise:1.7,pierce:3.6,role:'Shoots through containers and vehicles. Everyone hears it'},
+  {speed:1000,drag:.0004,noise:1.25,pierce:1.8,role:'The flattest, steadiest long-range rifle'}
+]
 export const stopping=['','Head, neck or vital organ','Head, neck or any torso hit','Any hit']
 export const finishes=['Factory','Carbon','Sand','Arctic','Jungle','Ember']
 export const paints=[0,0x292c31,0xc0a270,0xc2c9ca,0x456349,0xa63729]
@@ -54,7 +69,7 @@ export type Kit={gun:number,tiers:number[]}
 export function equipment(kit:Kit){
   const [name,,accuracy,rate,stability,mag,color,power]=rifles[kit.gun]
   const n=(i:number)=>Number(upgrades[i][2][kit.tiers[i]])
-  return {name,power,accuracy:accuracy+n(4),rate,stability,capacity:mag+n(2),reload:1.3*(1-n(3)/100)*(1.12-rate/375),
+  return {name,power,...loads[kit.gun],spread:Math.max(.03,(112-accuracy-n(4))*.005),accuracy:accuracy+n(4),rate,stability,capacity:mag+n(2),reload:1.3*(1-n(3)/100)*(1.12-rate/375),
     sway:(1-n(1)/100)*(1-n(5)/100)*(135-stability)/70,cycle:.62*(45/rate),
     zoom:n(0),dwell:n(6)/1000,breath:n(7),color:paints[kit.tiers[9]]||color,
     vision:kit.tiers[8],bipod:kit.tiers[5],gun:kit.gun}
@@ -139,8 +154,8 @@ export function injury(region:Region,hits:string[],power:number,wounded=false):I
 // How strongly people react, from Recruit to Elite. Fear above 1 is panic, above .25 is suspicion.
 const nerves=[.75,.85,1,1.1,1.25]
 export type Scare='shot'|'near'|'body'|'shout'
-export function scare(kind:Scare,distance:number,difficulty:number,quiet=false){
-  const force=kind==='shot'?(quiet?0:.3):kind==='near'?1.5*Math.max(0,1-distance/7):
+export function scare(kind:Scare,distance:number,difficulty:number,noise=1){
+  const force=kind==='shot'?.3*noise*Math.min(1,Math.max(.35,1.2-distance/600)):kind==='near'?1.5*Math.max(0,1-distance/7):
     kind==='body'?(distance<22?.8:0):distance<14?.45:0
   return force*nerves[difficulty]
 }

@@ -35,8 +35,8 @@ const library={
 export function ambience(map:number,weather:number,gun=career.gun){
   if(!mix)return
   mix.gain.value=map===0?1.6:map===5?.78:0
-  air.frequency.value=[350,640,280,490,810,420][map]+(weather===2?2100:0)
-  wind.gain.value=weather===2?.18:map===2||map===3?.24:.12
+  air.frequency.value=[350,640,280,490,810,420,300][map]+(weather===2?2100:0)
+  wind.gain.value=weather===2?.18:map===2||map===3||map===6?.24:.12
   const place=map+':'+gun
   if(room===place)return
   room=place
@@ -132,7 +132,7 @@ export function sound(kind:Sound,rate=1,delay=0,volume=1){
   if(kind==='shot'){
     if(!shots.length)return
     // The takes already carry their echoes.
-    shot=play(shots[Math.floor(Math.random()*shots.length)],loudness=1.5*volume,.975+Math.random()*.05,0,volume<1?2400:20000,output)
+    shot=play(shots[Math.floor(Math.random()*shots.length)],loudness=1.5*volume,.975+Math.random()*.05,0,volume<1?1400+volume*3000:20000,output)
     // Ears close for a moment after the blast.
     sink(volume<1?.7:.3,volume<1?6000:900,.004);sink(1,20000,.4,audio.currentTime+.28)
     return
@@ -144,7 +144,7 @@ export function sound(kind:Sound,rate=1,delay=0,volume=1){
   }
   function layer(start:number,duration:number,volume:number,hz:number,pitch=0){
     const src=pitch?audio.createOscillator():audio.createBufferSource()
-    const time=audio.currentTime+start
+    const time=audio.currentTime+start+delay
     if('buffer' in src)src.buffer=noise
     else {
       src.frequency.value=pitch

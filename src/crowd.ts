@@ -2,6 +2,7 @@ import * as T from 'three'
 import {scare,leaves,type Scare,type Injury} from './content'
 import type {Actor} from './actors'
 import type {Ground} from './ground'
+import type {Vec} from './ballistics'
 
 const rand=(a:number,b:number)=>a+Math.random()*(b-a)
 // Seconds a mark needs to call for help during a silent contract.
@@ -14,7 +15,7 @@ export class Crowd{
   private time=0
   private turn=0
   private found=new Set<string>()
-  constructor(private ground:Ground,private actors:Actor[],private difficulty:number,private quiet:boolean,
+  constructor(private ground:Ground,private actors:Actor[],private difficulty:number,private quiet:boolean,private noise:number,
     private origin:T.Vector3,private events:{escaped:(a:Actor)=>void,expired:(a:Actor)=>void,calling:(a:Actor)=>void,drip:(a:Actor)=>void}){}
   // A new wave starts calm, against people with steadier or weaker nerves.
   reset(difficulty:number){
@@ -22,21 +23,28 @@ export class Crowd{
   }
   get waiting(){return this.actors.some(a=>a.alive&&a.value>0&&a.bleed>0)}
   private tell(who:Actor,kind:Scare,distance:number,delay=0){
-    const force=scare(kind,distance,this.difficulty,this.quiet)
+    const force=scare(kind,distance,this.difficulty,this.quiet?Math.max(0,this.noise-1):this.noise)
     if(force>0&&who.alive)this.inbox.push({who,force,at:this.time+delay+rand(.22,.6)})
   }
   // The report travels at the speed of sound. The round itself arrives first.
-  shot(dir:T.Vector3,reach:number,impact?:T.Vector3,struck?:Actor){
-    const p=new T.Vector3(),near=new T.Vector3()
+  heard(){
     for(const a of this.actors){
-      if(!a.alive||a===struck)continue
+      const far=a.body.position.distanceTo(this.origin)
+      this.tell(a,'shot',far,far/343)
+    }
+  }
+  // A round that hit nobody still cracks past people and strikes something.
+  passed(path:Vec[],end:T.Vector3){
+    const p=new T.Vector3(),line=new T.Line3(),near=new T.Vector3()
+    for(const a of this.actors){
+      if(!a.alive)continue
       p.copy(a.body.position);p.y+=1.2
-      const along=T.MathUtils.clamp(p.clone().sub(this.origin).dot(dir),0,reach)
-      let miss=near.copy(this.origin).addScaledVector(dir,along).distanceTo(p)
-      if(impact)miss=Math.min(miss,impact.distanceTo(p))
-      // Rounds that end in somebody are handled by the people who see it.
-      if(!struck)this.tell(a,'near',miss)
-      this.tell(a,'shot',0,p.distanceTo(this.origin)/343)
+      let miss=end.distanceTo(p)
+      for(let i=1;i<path.length;i++){
+        line.start.copy(path[i-1] as T.Vector3);line.end.copy(path[i] as T.Vector3)
+        miss=Math.min(miss,line.closestPointToPoint(p,true,near).distanceTo(p))
+      }
+      this.tell(a,'near',miss)
     }
   }
   fell(body:Actor){
