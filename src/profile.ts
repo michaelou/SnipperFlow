@@ -12,7 +12,7 @@ function fresh(){
     timed:false,camera:'valuable',volume:60,muted:false,sensitivity:100,assist:true,radio:true,
     version:3,xp:0,gun:0,owned:[0],tiers:zeros(10),purchased:zeros(10),slots:[null,null,null] as (Kit|null)[],
     daily:'',ratings:zeros(30),records:zeros(30),mapBest:zeros(6),modes:zeros(7),mastery:zeros(8),
-    perfect:0,moving:0,far:0,streak:0,broken:0,dailies:0,rangeBest:0,expert:0,
+    perfect:0,moving:0,far:0,streak:0,broken:0,dailies:0,rangeBest:0,expert:0,headshots:0,waves:0,
     map:0,difficulty:1,climate:1,mode:0,angle:0,duration:1,shake:1,quality:2,gore:2
   }
 }
@@ -90,6 +90,7 @@ export function awards(){
     ['Clean sheet',c.perfect>0,'Complete a round without missing'],['In motion',c.moving>=10,'Hit 10 moving marks'],
     ['Long view',c.far>=10,'Hit 10 distant marks'],['Hot streak',c.streak>=6,'Land six hits in a row'],
     ['Collector',c.owned.length===8,'Own all rifles'],['Test pilot',c.rangeBest===10,'Clear the range in ten shots'],
+    ['Headhunter',c.headshots>=25,'Land 25 headshots'],['Holdout',c.waves>=5,'Reach wave 5 in Endless'],
     ['Demolition',c.broken>=15,'Break 15 props'],['On call',c.dailies>=1,'Finish a daily contract'],
     ['All terrain',c.mapBest.every(Boolean),'Earn a payout on every map'],['Expert',c.expert>0,'Win on Expert or Elite'],
     ['Star player',stars>=45,'Earn 45 stars'],['Completionist',stars===90,'Earn all 90 stars']
@@ -104,11 +105,12 @@ export function settle(c:Profile,m:Contract,r:Result){
   const daily=m.daily&&m.daily!==c.daily
   const bonus=r.won&&(first||daily)?m.fee:0
   const factor=1+m.difficulty*.2
-  const payout=Math.max(0,Math.round(r.score*factor*(m.seconds&&r.won?1.25:1)*(r.won&&r.shots===r.kills?1.5:1)))+bonus
+  const payout=Math.max(0,Math.round(r.score*factor*(m.seconds&&r.won?1.25:1)*(r.won&&r.shots===r.kills?1.5:1)*(m.mode===6&&!r.won?.5:1)))+bonus
   const xp=Math.round((50*r.kills+(r.won?150:0)+(r.won?stars(r)*40:0)+(first&&r.won?200:0))*factor)
   c.missions++;c.wins+=Number(r.won);c.shots+=r.shots;c.kills+=r.kills;c.civilians+=r.civilians
   c.cash+=payout;c.total+=payout;c.best=Math.max(c.best,payout);c.xp+=xp
   c.moving+=r.moving;c.far+=r.far;c.streak=Math.max(c.streak,r.streak);c.broken+=r.broken
+  c.headshots+=r.headshots;if(m.mode===6)c.waves=Math.max(c.waves,r.wave)
   c.mastery[c.gun]+=r.kills;c.mapBest[m.map]=Math.max(c.mapBest[m.map],payout)
   if(r.won){
     c.modes[m.mode]++;if(m.difficulty>=3)c.expert++

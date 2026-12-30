@@ -1,6 +1,8 @@
 import {clone} from 'three/addons/utils/SkeletonUtils.js'
 import {Fall} from './fall'
-import {type Contract,type Kit,equipment,objective,evaluate,progress,maps,visions} from './content'
+import {type Contract,type Kit,type Region,type Injury,equipment,objective,evaluate,progress,injury,limit,maps,visions,difficulties} from './content'
+import {Ground} from './ground'
+import {Crowd} from './crowd'
 import {Gore,Interior,autopsy,type Autopsy,type Wound} from './gore'
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js'
 import {ambience,cinema,radio,sound} from './audio'
@@ -19,7 +21,7 @@ const origin=new V(0,20,0)
 // character's rest pose for clothing, bones and organs.
 type Path=Wound&{from:T.Vector3,to:T.Vector3,graze?:T.Vector3}
 type Flight={mark:Actor,point:T.Vector3,dir:T.Vector3,side:T.Vector3,elapsed:number,hit:boolean,path:Path,xray:boolean,
-  report?:Autopsy,staged?:boolean,exited?:boolean,front?:number,seat?:T.Vector3,ghost?:T.Object3D,fall?:Fall,beating?:boolean,landed?:boolean}
+  report:Autopsy,wound:Injury,staged?:boolean,exited?:boolean,front?:number,seat?:T.Vector3,ghost?:T.Object3D,fall?:Fall,beating?:boolean,landed?:boolean}
 const approach=1.94,dissection=3.1,aftermath=2.3,spin=42
 const pace=()=>[1.8,1,.62][career.duration]
 // Seconds for a sound at the mark to reach the shooter.
@@ -39,7 +41,13 @@ export class Game{
   private lastShot?:Flight
   private returnToReport?:()=>void
   get canReplay(){return !!this.lastShot}
-  private get unlimited(){return this.mission.range||this.mission.mode===6}
+  private crowd?:Crowd
+  private get unlimited(){return !!this.mission.range}
+  // Silent contracts issue subsonic rounds. Nobody hears the rifle.
+  private get quiet(){return this.mission.mode===4}
+  private get supply(){return this.mission.difficulty===4?10:30}
+  // Each Endless wave is one step harder than the last.
+  private get difficulty(){return Math.min(4,this.mission.difficulty+Math.max(0,this.result.wave-1))}
   private get recoil(){return this.cooldown/this.spec.cycle*.62}
   private get capacity(){return this.spec.capacity}
   private get holding(){return this.steady&&this.breath>0}
@@ -158,7 +166,7 @@ export class Game{
         this.notify(visions[this.vision])
       }
       if(e.key==='Shift')this.steady=true
-      if(e.key==='Tab'&&this.mission.difficulty<4)this.scan=true
+      if(e.key==='Tab'&&this.difficulty<4)this.scan=true
       if(e.code==='KeyR')this.load()
       if(e.code==='KeyQ')this.scope()
     })
@@ -199,11 +207,13 @@ export class Game{
       a.body.visible=a.shadow.visible=!m.range
       a.setDifficulty(m.difficulty)
     }
-    this.result={kills:0,shots:0,score:0,civilians:0,time:0,streak:0,ids:[],moving:0,far:0,broken:0,reason:'',won:false}
+    this.result={kills:0,shots:0,score:0,civilians:0,time:0,streak:0,ids:[],moving:0,far:0,broken:0,reason:'',won:false,
+      escaped:[],headshots:0,wave:Number(m.mode===6),alarm:false}
     this.port.update(0);this.port.dust(2)
     this.wave()
+    this.crowd=m.range?undefined:this.populate()
     this.cursor.set(innerWidth/2,innerHeight/2)
-    const supply=m.mode===5?m.goal:m.difficulty===4?10:30
+    const supply=m.mode===5?m.goal:this.supply
     this.ammo=Math.min(this.capacity,supply);this.reserve=supply-this.ammo
     this.zoom=this.cooldown=this.reload=this.streak=this.endDelay=0
     this.nextCall=2
@@ -212,9 +222,33 @@ export class Game{
     this.notify(objective(m),5)
     this.resume()
   }
+  private populate(){
+    return new Crowd(new Ground(this.port.yard,origin),this.actors,this.difficulty,this.quiet,origin,{
+      escaped:a=>{
+        if(a.value<0)return
+        this.result.escaped.push(a.id)
+        this.notify(a.identity+' escaped'+(this.mission.mode===6?'  •  '+this.result.escaped.length+' of '+limit:''),2)
+      },
+      expired:a=>this.expire(a),
+      calling:a=>{this.notify(a.identity+' is raising the alarm',2.4);sound('lock')},
+      drip:a=>{
+        const at=a.chest.getWorldPosition(new V());at.y*=a.wounded?.region==='leg'?.6:.9
+        this.gore.spray(at,new V(0,-1,0),.5,5,.6)
+      }
+    })
+  }
+  private advance(){
+    const r=this.result
+    r.wave++
+    for(const a of this.actors)a.setDifficulty(this.difficulty)
+    this.wave();this.crowd!.reset(this.difficulty)
+    this.reserve+=Math.min(15,this.supply)
+    this.notify('Wave '+r.wave+'  •  '+difficulties[this.difficulty],2.4)
+  }
   // Build the anatomy and compile its shaders before the first shot needs them.
   private prepare(){
     this.lens.render(this.renderer,this.scene,this.camera,0)
+    this.people.anatomy()
     if(career.gore<2||this.interior)return
     this.interior=new Interior(this.people.anatomy(),this.env)
     const mark=this.actors[0],still=new V()
@@ -243,7 +277,7 @@ export class Game{
     body.traverse(o=>{
       if(o instanceof T.Mesh&&!(o instanceof T.SkinnedMesh)){this.swapped.push({mesh:o,material:o.material});o.material=this.shell}
     })
-    this.interior!.attach(mesh,f.path,f.report!)
+    this.interior!.attach(mesh,f.path,f.report)
     f.staged=true
   }
   private unstage(f:Flight){
@@ -284,6 +318,16 @@ export class Game{
     const inside=bone.worldToLocal(point.clone()).applyMatrix4(this.people.tailor.boneAt(name))
     const heading=dir.clone().transformDirection(bone.matrixWorld.clone().invert()).transformDirection(this.people.tailor.boneAt(name))
     return {entry:inside,exit:inside.clone().addScaledVector(heading,.22),from:point.clone(),to:point.clone().addScaledVector(dir,.22)}
+  }
+  // Which part of the body the round crossed, measured in the rest pose.
+  private region({entry,exit}:Wound):Region{
+    if(entry.y>1.54)return 'head'
+    const middle=entry.clone().lerp(exit,.5),joint=(name:string)=>new V().setFromMatrixPosition(this.people.tailor.boneAt(name))
+    const near=(names:string[])=>Math.min(...names.slice(1).map((name,i)=>
+      new T.Line3(joint(names[i]),joint(name)).closestPointToPoint(middle,true,new V()).distanceTo(middle)))
+    if(entry.y>1.45&&Math.abs(entry.x)<.1)return 'neck'
+    if(['L','R'].some(s=>near(['upperarm_'+s,'forearm_'+s,'hand_'+s])<.07))return 'arm'
+    return middle.y<joint('thigh_L').y-.04?'leg':'torso'
   }
   private wave(){
     const positions=lanes.map(([x,z,r],i)=>{
@@ -379,7 +423,7 @@ export class Game{
         this.yaw+=edge(this.cursor.x,innerWidth)*dt*.58/this.zoom
         this.pitch+=edge(this.cursor.y,innerHeight)*dt*.58/this.zoom
       }
-      const sway=this.holding?0:.0014*this.spec.sway*[.16,1,1.3,1.55,1.85][this.mission.difficulty]*75/this.spec.accuracy
+      const sway=this.holding?0:.0014*this.spec.sway*[.16,1,1.3,1.55,1.85][this.difficulty]*75/this.spec.accuracy
       this.yaw=clamp(this.yaw,-.66,.66)
       this.pitch=clamp(this.pitch,-.47,.1)
       const f=T.MathUtils.smoothstep(this.transition,0,1)
@@ -406,7 +450,7 @@ export class Game{
     sound('load')
   }
   private shoot(){
-    if(this.mission.mode===4&&this.result.shots>this.result.kills)return
+    if(this.mission.mode===4&&this.result.alarm)return
     if(this.cooldown>0||this.reload||(!this.zoom&&this.transition>0))return
     if(this.zoom)this.transition=1
     if(!this.ammo){this.load();return}
@@ -414,7 +458,8 @@ export class Game{
     this.setRay()
     this.ammo--;this.result.shots++
     this.cooldown=this.spec.cycle;this.bolt=true
-    sound('shot')
+    sound('shot',1,0,this.quiet?.4:1)
+    const dir=this.ray.ray.direction.clone()
     let mark:Actor|undefined,hit:T.Intersection|undefined
     for(const a of this.actors){
       if(!a.alive)continue
@@ -424,6 +469,7 @@ export class Game{
     const blocker=this.ray.intersectObjects(this.port.cover,true)[0]
     const prop=this.ray.intersectObjects(this.port.props,false)[0]
     if(prop&&(!hit||prop.distance<hit.distance)&&(!blocker||prop.distance<blocker.distance)){
+      this.crowd?.shot(dir,prop.distance,prop.point)
       this.port.smash(prop.object as T.Mesh);this.port.burst(prop.point);sound('debris')
       this.notify(prop.object.name+' destroyed',.8)
       if(this.mission.range)this.result.kills++
@@ -432,15 +478,18 @@ export class Game{
     }
     if(!mark||!hit||blocker?.distance<hit.distance){
       if(blocker){this.port.burst(blocker.point);sound('debris')}
+      const floor=dir.y<0?-origin.y/dir.y:400,reach=Math.min(blocker?.distance??400,floor)
+      this.crowd?.shot(dir,reach,origin.clone().addScaledVector(dir,reach))
       this.streak=0
       this.notify(mark?'Shot blocked':'Miss',.8)
       return
     }
     this.clearIntel()
-    const dir=this.ray.ray.direction.clone()
-    const path=this.trace(mark,hit.point,dir)
-    const shot:Flight={mark,dir,point:hit.point,side:dir.clone().cross(new V(0,1,0)).normalize(),elapsed:0,hit:false,path,xray:false}
-    if(mark.value>0){
+    this.crowd?.shot(dir,hit.distance,undefined,mark)
+    const path=this.trace(mark,hit.point,dir),report=autopsy(this.people.anatomy(),path)
+    const wound=injury(this.region(path),[...report.organs,...report.bones],this.spec.power,!!mark.wounded||mark.value<0)
+    const shot:Flight={mark,dir,report,wound,point:hit.point,side:dir.clone().cross(new V(0,1,0)).normalize(),elapsed:0,hit:false,path,xray:false}
+    if(mark.value>0&&wound.lethal){
       this.lastShot={...shot,ghost:clone(mark.body)}
       if(career.camera==='all'||career.camera==='valuable'&&(mark.value>=1500||path.entry.y>1.54)){
         this.flight=this.examine(shot);cinema.begin(approach/pace(),spin/Math.PI/2);this.notify('');return
@@ -450,7 +499,6 @@ export class Game{
   }
   private examine(f:Flight){
     f.xray=career.gore===2&&!!this.interior
-    if(f.xray)f.report=autopsy(this.people.anatomy(),f.path)
     return f
   }
   replay(done?:()=>void){
@@ -469,7 +517,7 @@ export class Game{
   private removeGhost(){
     if(this.flight?.ghost){
       this.flight.ghost.removeFromParent()
-      this.flight.mark.body.visible=true
+      this.flight.mark.body.visible=!this.flight.mark.gone
     }
   }
   // Entry and exit are separate moments when the X-ray slows time between them.
@@ -486,8 +534,10 @@ export class Game{
     }
   }
   private impact(f:Flight){
-    const {mark,point,dir}=f
+    const {mark,point,dir,wound}=f
+    if(!wound.lethal){this.injure(f);return}
     mark.hit(point,dir,this.port.obstacles)
+    this.crowd?.fell(mark)
     this.wound(f,false)
     if(!f.xray)this.wound(f,true)
     // Without the camera, the slap of the hit has to travel back.
@@ -499,14 +549,33 @@ export class Game{
       return
     }
     this.streak++;r.kills++;r.ids.push(mark.id)
+    if(wound.region==='head')r.headshots++
     if(mark.moving)r.moving++
     if(mark.body.position.distanceTo(origin)>105)r.far++
     r.streak=Math.max(r.streak,this.streak)
     const multiplier=this.streak>=5?2:this.streak>=3?1.5:1
-    const bonus=(mark.moving?.3:0)+(mark.body.position.distanceTo(origin)>105?.25:0)
+    const bonus=wound.bonus+(mark.moving?.3:0)+(mark.body.position.distanceTo(origin)>105?.25:0)
     const award=Math.round(mark.value*(1+bonus)*multiplier)
     r.score+=award
-    this.notify(mark.name+'  +'+cash(award)+(multiplier>1?'  •  '+multiplier+'× streak':''))
+    this.notify((wound.bonus?wound.title:mark.name)+'  +'+cash(award)+(multiplier>1?'  •  '+multiplier+'× streak':''))
+  }
+  // A limb or gut shot leaves the mark running, bleeding or both.
+  private injure(f:Flight){
+    const {mark,path,wound,dir}=f
+    this.crowd!.hurt(mark,wound)
+    if(career.gore){
+      this.gore.bleed(mark.fabric,path,mark.body,false)
+      this.gore.spray(path.from,dir.clone().negate(),1.4,26,.7);this.gore.spray(path.to,dir,3,60,.5)
+    }else this.port.burst(f.point)
+    sound('hit',1.1,lag(f.point),.4)
+    this.notify(wound.title+'  •  '+mark.identity+' wounded',2)
+  }
+  private expire(a:Actor){
+    const r=this.result,award=Math.round(a.value*.5)
+    a.hit(a.chest.getWorldPosition(new V()),new V(0,-.3,.25),this.port.obstacles)
+    this.gore.settle(a.body);this.crowd!.fell(a)
+    r.kills++;r.ids.push(a.id);r.score+=award
+    this.notify(a.identity+' bled out  +'+cash(award),2)
   }
   private endFlight(){
     cinema.end()
@@ -599,7 +668,7 @@ export class Game{
   }
   private strike(f:Flight){
     if(f.ghost){
-      f.fall=new Fall(f.ghost,f.point,f.dir,0,new T.Object3D(),this.port.obstacles)
+      f.fall=new Fall(f.ghost,f.point,f.dir,new V(),new T.Object3D(),this.port.obstacles)
       this.wound(f,false);if(!f.xray)this.wound(f,true)
       sound('hit',f.xray?.52:1)
     }else this.impact(f)
@@ -608,7 +677,7 @@ export class Game{
   }
   // Follow the round through the body with time almost stopped.
   private dissect(f:Flight,s:number,dt:number){
-    const {from,to,entry,exit}=f.path,length=from.distanceTo(to),body=entry.distanceTo(exit),r=f.report!
+    const {from,to,entry,exit}=f.path,length=from.distanceTo(to),body=entry.distanceTo(exit),r=f.report
     const u=this.interior!.uniforms,c=this.camera,ease=(x:number)=>1-(1-x)**2
     const turn=this.result.shots%2?1:-1,head=entry.y>1.54
     if(!f.staged){
@@ -674,7 +743,7 @@ export class Game{
   private identify(person:Actor|undefined,dt:number){
     if(!person||this.transition<1||!this.zoom||this.scan){this.clearIntel();return}
     if(this.focus!==person){this.clearIntel();this.focus=person}
-    const delay=this.spec.dwell*(1+this.mission.difficulty*.23),p=$('intel'),ready=this.dwell>=delay
+    const delay=this.spec.dwell*(1+this.difficulty*.23),p=$('intel'),ready=this.dwell>=delay
     this.dwell+=dt
     p.hidden=false
     p.classList.toggle('protected',person.value<0)
@@ -684,7 +753,7 @@ export class Game{
     }
     if(!ready)sound('lock')
     const meters=Math.round(origin.distanceTo(person.body.position))
-    const status=person.moving?'Moving':'Stationary'
+    const status=person.status
     const body=(person.value>0?'<i class="face" style="background-position:'+person.id%5*25+'% '+(person.id<5?0:100)+'%"></i>':'')+'<small>'+(person.value<0?'Civilian • Hold fire':'Target identified')+'</small><strong>'+person.identity+'</strong><em>'+person.name+'</em>'+
         '<div>Range <b>'+meters+' M</b></div><div>'+(person.value<0?'Penalty':'Bounty')+' <b>'+cash(person.value)+'</b></div><div>Status <b>'+status+'</b></div>'
     if(p.innerHTML!==body)p.innerHTML=body
@@ -695,7 +764,7 @@ export class Game{
     $('skip').hidden=!this.flight
     if(this.flight)return
     const m=this.mission
-    const count=m.mode===6?pad(r.kills)+' marks':m.mode===1?cash(r.score)+' / '+cash(m.goal):
+    const count=m.mode===6?pad(r.kills)+' marks • Wave '+r.wave+' • '+r.escaped.length+' / '+limit+' escaped':m.mode===1?cash(r.score)+' / '+cash(m.goal):
       pad(progress(m,r))+' / '+pad(m.goal)+(m.wanted!==undefined||m.security?' • '+objective(m):m.range?' plates':' marks')
     if($('count').textContent!==count)$('count').textContent=count
     const time=clock(m.seconds?Math.ceil(Math.max(0,m.seconds-r.time)):r.time)
@@ -704,7 +773,7 @@ export class Game{
     if($('payout').textContent!==amount)$('payout').textContent=amount
     const ammo='<small>'+(this.reload?'Reloading':!this.ammo?'R • Reload':this.spec.name)+'</small><br><strong>'+pad(this.ammo)+'</strong> / '+(this.unlimited?'∞':pad(this.reserve))
     if($('ammo').innerHTML!==ammo)$('ammo').innerHTML=ammo
-    const guide=(this.zoom?'RMB / Q / Esc Exit scope　 Wheel Zoom　 Shift Steady　 R Reload　 P Pause':'RMB Scope　 LMB Fire　 '+(m.difficulty<4?'Tab Bounties　 ':'')+'R Reload　 Esc Pause')+(this.canReplay?'　 V Replay':'')+(this.spec.vision?'　 N Vision':'')
+    const guide=(this.zoom?'RMB / Q / Esc Exit scope　 Wheel Zoom　 Shift Steady　 R Reload　 P Pause':'RMB Scope　 LMB Fire　 '+(this.difficulty<4?'Tab Bounties　 ':'')+'R Reload　 Esc Pause')+(this.canReplay?'　 V Replay':'')+(this.spec.vision?'　 N Vision':'')
     if($('guide').textContent!==guide)$('guide').textContent=guide
   }
   private tick=(now:number)=>{
@@ -725,8 +794,9 @@ export class Game{
     }else{
       if(!this.endDelay)r.time+=delta
       this.breath=clamp(this.breath+(this.steady&&this.zoom?-dt:dt*1.6),0,this.spec.breath)
-      if(this.mission.mode===6&&r.kills>=10&&this.actors.every(a=>a.value<0||!a.alive)){
-        this.wave();this.notify('Next wave',2)
+      if(!this.endDelay){
+        this.crowd?.update(dt);r.alarm=!!this.crowd?.alarm
+        if(this.mission.mode===6&&r.escaped.length<limit&&this.actors.every(a=>a.value<0||!a.alive))this.advance()
       }
       this.cooldown=Math.max(0,this.cooldown-dt)
       if(this.bolt&&this.cooldown<.49){sound('bolt');this.bolt=false}
@@ -744,10 +814,11 @@ export class Game{
       if(this.transition>0&&this.transition<1){
         this.ctx.clearRect(0,0,innerWidth,innerHeight)
       }else{
-        const person=optics(this.ctx,this.camera,this.actors,this.aim,this.zoom,this.holding,this.scan,Math.max(0,this.recoil-.52)*4,this.mission.difficulty,this.spec.gun,this.breath,this.mission.weather===2,r.time)
+        const person=optics(this.ctx,this.camera,this.actors,this.aim,this.zoom,this.holding,this.scan,Math.max(0,this.recoil-.52)*4,this.difficulty,this.spec.gun,this.breath,this.mission.weather===2,r.time)
         this.identify(person,dt)
       }
-      const reason=evaluate(this.mission,r,this.ammo+this.reserve)
+      // A bleeding mark can still finish the contract after the last round.
+      const reason=evaluate(this.mission,r,this.ammo+this.reserve+Number(!!this.crowd?.waiting))
       if(reason){
         this.endDelay+=dt
         if(this.endDelay>1.3){

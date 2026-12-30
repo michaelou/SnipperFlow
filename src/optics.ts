@@ -87,10 +87,12 @@ export function optics(ctx:CanvasRenderingContext2D,camera:T.PerspectiveCamera,a
       const top=py-size*.89-9
       ctx.save();ctx.translate(px,top);ctx.rotate(Math.PI/4)
       ctx.fillStyle='#100c08aa';ctx.fillRect(-5,-5,10,10)
-      ctx.lineWidth=1.8;ctx.strokeStyle=gold;ctx.strokeRect(-4,-4,8,8)
+      ctx.lineWidth=1.8;ctx.strokeStyle=a.plan==='patrol'||a.plan==='return'?gold:a.plan==='freeze'?'#ffe9a8':'#ff5b3d';ctx.strokeRect(-4,-4,8,8)
       ctx.restore()
       if(scan)label(cash(a.value),px,top-25,gold)
     }
+    // Anyone calling for help stands out at every difficulty.
+    if(a.plan==='call')label('ALARM '+Math.max(0,a.timer).toFixed(1)+'s',px,py-size*.89-34,'#ff785e')
   }
   if(focus&&!scan&&!zoom&&difficulty<3){
     const value=focus.value

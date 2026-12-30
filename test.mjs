@@ -80,9 +80,11 @@ try{
   await page.click('#done')
   await page.click('#resume')
   // Play a full round via mouse events. Try other marks if cargo blocks a shot.
-  for(let turn=0;turn<12;turn++){
+  // Scared marks duck behind cover and return, so allow for blocked shots.
+  for(let turn=0;turn<32;turn++){
     if(await page.isVisible('#again'))break
     await page.waitForTimeout(900)
+    await page.waitForFunction(()=>window.marks.length||document.querySelector('#again'))
     const state=await page.evaluate(()=>({
       count:parseInt(document.querySelector('#count').textContent),
       ammo:parseInt(document.querySelector('#ammo strong').textContent),

@@ -1,4 +1,4 @@
-import {identities,bounties,classes} from './content'
+import {identities,bounties,classes,type Injury} from './content'
 import * as T from 'three'
 import {GLTFLoader,type GLTF} from 'three/addons/loaders/GLTFLoader.js'
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js'
@@ -44,6 +44,9 @@ const softShadow=(()=>{
   }
 })()
 const X=new V(1,0,0)
+// What a person is doing. Everyone starts on patrol.
+export type Plan='patrol'|'freeze'|'call'|'run'|'hide'|'leave'|'return'
+type Leg={thigh:T.Object3D,calf:T.Object3D,foot:T.Object3D,side:string}
 type Arm={upper:T.Object3D,fore:T.Object3D,hand:T.Object3D,fingers:{bone:T.Object3D,rest:T.Quaternion}[],side:number}
 export class Actor{
   body=new T.Group()
@@ -54,7 +57,25 @@ export class Actor{
   private mixer:T.AnimationMixer
   private actions:T.AnimationAction[]
   private fall?:Fall
-  private velocity=0
+  private velocity=new V()
+  private legs:Leg[]
+  private hips:T.Object3D
+  private spine:T.Object3D
+  private beat=0
+  private crouch=0
+  private lean=0
+  plan:Plan='patrol'
+  fear=0
+  noticed=0
+  panics=0
+  timer=0
+  path:T.Vector3[]=[]
+  goal=new V()
+  wounded?:Injury
+  bleed=0
+  drip=0
+  stagger=0
+  gone=false
   private pace=1.08
   private gear:T.Object3D
   private home:{parent:T.Object3D,position:T.Vector3,rotation:T.Quaternion}
@@ -91,6 +112,8 @@ export class Actor{
     const bone=(name:string)=>rig.getObjectByName(name)!
     this.head=bone('head');this.chest=bone('chest')
     kit(t,o,id,bone)
+    this.hips=bone('hips');this.spine=bone('spine')
+    this.legs=['L','R'].map(side=>({thigh:bone('thigh_'+side),calf:bone('calf_'+side),foot:bone('foot_'+side),side}))
     this.arms=['L','R'].map(S=>{
       const hand=bone('hand_'+S)
       const fingers=['index','middle','ring','pinky'].flatMap(f=>[1,2,3].map(i=>bone(f+'_0'+i+'_'+S))).map(b=>({bone:b,rest:b.quaternion.clone()}))
@@ -136,12 +159,15 @@ export class Actor{
   }
   reset(lane:number[]){
     this.lane=lane;this.phase=Math.random()*6.28
-    this.alive=true;this.fall=undefined
+    this.alive=true;this.fall=undefined;this.gone=false
+    this.plan='patrol';this.path=[];this.wounded=undefined
+    this.beat=this.fear=this.noticed=this.panics=this.timer=this.bleed=this.drip=this.stagger=this.crouch=this.lean=0
     this.home.parent.add(this.gear)
     this.gear.position.copy(this.home.position);this.gear.quaternion.copy(this.home.rotation);this.gear.scale.setScalar(1)
     this.shadow.scale.set(.52,1.35,1);this.shadow.visible=true
     for(const w of this.fabric.uWound.value as T.Vector4[])w.set(0,-9,0,0)
     this.actions.forEach(a=>a.time=this.phase%a.getClip().duration)
+    this.goal.copy(this.post);this.body.position.copy(this.post)
     this.update(0,0)
   }
   hit(point:T.Vector3,dir:T.Vector3,boxes:T.Box3[]){
@@ -150,28 +176,108 @@ export class Actor{
     this.fall=new Fall(this.body,point,dir,this.velocity,this.gear,boxes.filter(b=>b.distanceToPoint(this.body.position)<3.5))
     this.shadow.scale.set(1.1,1.25,1)
   }
+  // Where the patrol would have this person right now.
+  get post(){
+    const [x,z,r]=this.lane
+    return new V(x+r*T.MathUtils.clamp(this.pace*Math.sin(this.phase+this.beat*this.speed/(r*1.32)),-1,1),0,-z)
+  }
+  get status(){
+    return this.wounded?'Wounded':({patrol:this.moving?'Moving':'Stationary',freeze:'Suspicious',call:'Raising alarm',
+      run:'Fleeing',hide:'Hiding',leave:'Escaping',return:'Moving'})[this.plan]
+  }
+  go(plan:Plan,path:T.Vector3[]){
+    this.plan=plan;this.path=path;this.goal.copy(path[path.length-1]??this.body.position)
+  }
+  private walk(dt:number){
+    const p=this.body.position,run=this.plan!=='return'
+    let left=(this.wounded?this.wounded.pace:run?3+this.id%3*.25:1.25)*dt
+    if(this.stagger>0)left=0
+    const before=p.clone()
+    while(left>0&&this.path.length){
+      const to=this.path[0],d=Math.hypot(to.x-p.x,to.z-p.z)
+      if(d<=left){p.set(to.x,0,to.z);this.path.shift();left-=d}
+      else{p.x+=(to.x-p.x)/d*left;p.z+=(to.z-p.z)/d*left;left=0}
+    }
+    if(dt>0)this.velocity.subVectors(p,before).divideScalar(dt)
+    if(this.plan==='return'&&!this.path.length)this.plan='patrol'
+  }
   update(time:number,dt:number){
     if(this.fall){this.fall.update(dt);return}
-    const [x,z,r]=this.lane
-    const angle=this.phase+time*this.speed/(r*1.32)
-    const lanePos=this.pace*Math.sin(angle)
-    this.velocity=Math.abs(lanePos)>=1?0:Math.cos(angle)*this.speed*.82
-    this.moving=Math.abs(this.velocity)>.12
-    this.body.position.set(x+r*T.MathUtils.clamp(lanePos,-1,1),0,-z)
-    this.body.rotation.y=this.speed?Math.atan(Math.cos(angle)*8):Math.sin(this.phase+time*.6)*.6
-    this.shadow.position.set(this.body.position.x-.24,.039,-z+.46)
-    const walking=Math.min(1,Math.abs(this.velocity)*2.8)
-    const glance=.5+.5*Math.sin(this.phase+time*.59)
+    const p=this.body.position,run=this.plan==='run'||this.plan==='leave'
+    this.stagger=Math.max(0,this.stagger-dt)
+    let facing=this.body.rotation.y
+    if(this.plan==='patrol'){
+      this.beat+=dt
+      const angle=this.phase+this.beat*this.speed/(this.lane[2]*1.32)
+      p.copy(this.post)
+      this.velocity.set(Math.abs(this.pace*Math.sin(angle))>=1?0:Math.cos(angle)*this.speed*.82,0,0)
+      facing=this.speed?Math.atan(Math.cos(angle)*8):Math.sin(this.phase+time*.6)*.6
+    }else if(run||this.plan==='return'){
+      this.walk(dt)
+      if(this.velocity.lengthSq()>.01)facing=Math.atan2(this.velocity.x,this.velocity.z)
+    }else{
+      this.velocity.set(0,0,0)
+      // Search for the source of the sound, or keep low and look back.
+      facing=Math.sin(this.phase+time*1.1)*(this.plan==='freeze'?.75:.4)+Math.atan2(-p.x,-p.z)
+    }
+    const turn=T.MathUtils.euclideanModulo(facing-this.body.rotation.y+Math.PI,Math.PI*2)-Math.PI
+    this.body.rotation.y=dt?this.body.rotation.y+turn*(1-Math.exp(-9*dt)):facing
+    const speed=this.velocity.length(),fast=run&&!this.wounded&&speed>1.5
+    this.moving=speed>.12
+    this.shadow.position.set(p.x-.24,.039,p.z+.46)
+    const walking=Math.min(1,speed*2.8)
+    const glance=this.plan==='freeze'?1:.5+.5*Math.sin(this.phase+time*.59)
     this.actions[0].weight=(1-walking)*(1-glance)
     this.actions[1].weight=(1-walking)*glance
     this.actions[2].weight=walking
-    this.actions[2].timeScale=Math.max(.4,Math.abs(this.velocity)/1.21)
+    this.actions[2].timeScale=fast?1.85:Math.max(this.wounded?.75:.4,speed/1.21)
     this.mixer.update(dt)
-    this.talk=!this.moving&&Math.sin(time*.9+this.phase)>.45?.13:0
+    this.talk=this.plan==='patrol'&&!this.moving&&Math.sin(time*.9+this.phase)>.45?.13:0
     this.head.rotateY(Math.sin(time*1.47+this.phase)*this.talk)
     this.head.rotateX(Math.sin(time*7)*this.talk*.26)
+    const low=this.stagger>0?.5:this.plan==='hide'?1:this.plan==='call'?.45:this.plan==='freeze'?.22:this.wounded&&this.wounded.region!=='arm'?.3:0
+    const bend=this.stagger>0?.5:this.wounded&&this.wounded.region!=='arm'?.45:fast?.36:this.plan==='hide'?.3:this.plan==='call'?.18:0
+    this.crouch=dt?T.MathUtils.damp(this.crouch,low,7,dt):low
+    this.lean=dt?T.MathUtils.damp(this.lean,bend,8,dt):bend
+    this.stance(fast)
     this.pose()
     this.body.updateMatrixWorld(true)
+  }
+  // The rig has no running, crouching or limping clips. Shape them from the walk.
+  private stance(fast:boolean){
+    if(this.crouch<.004&&this.lean<.004&&!fast)return
+    this.body.updateMatrixWorld(true)
+    const across=new V(1,0,0).applyQuaternion(this.body.quaternion),q=new T.Quaternion(),parent=new T.Quaternion(),axis=new V()
+    const tilt=(bone:T.Object3D,angle:number)=>{
+      bone.parent!.getWorldQuaternion(parent).invert()
+      bone.quaternion.premultiply(q.setFromAxisAngle(axis.copy(across).applyQuaternion(parent),angle))
+      bone.updateMatrixWorld(true)
+    }
+    const swing=(top:T.Object3D,end:T.Object3D)=>{
+      const d=end.getWorldPosition(new V()).sub(top.getWorldPosition(new V())),forward=new V(0,0,1).applyQuaternion(this.body.quaternion)
+      return Math.atan2(d.dot(forward),-d.y)
+    }
+    const drop=this.crouch*1.02
+    for(const {thigh,calf,foot,side} of this.legs){
+      const stiff=this.wounded?.region==='leg'&&side==='R'
+      // Longer strides and higher heels turn the walk into a run.
+      const reach=swing(thigh,calf),knee=swing(thigh,calf)-swing(calf,foot)
+      const extra=fast?reach*.55:stiff?-reach*.7:0,fold=fast?Math.max(0,knee)*.6:stiff?-knee*.6:0
+      tilt(thigh,-extra-drop)
+      tilt(calf,2*drop+fold)
+      tilt(foot,-drop)
+    }
+    const length=this.legs[0].thigh.getWorldPosition(new V()).distanceTo(this.legs[0].calf.getWorldPosition(new V()))
+    const at=this.hips.getWorldPosition(new V())
+    at.y-=2*length*(1-Math.cos(drop))
+    this.hips.position.copy(this.hips.parent!.worldToLocal(at))
+    this.hips.updateMatrixWorld(true)
+    tilt(this.spine,this.lean)
+    if(!fast||this.aim)return
+    for(const arm of this.arms){
+      const back=swing(arm.upper,arm.fore)
+      tilt(arm.upper,-back*.7);tilt(arm.fore,-.95)
+    }
   }
   private pose(){
     for(const arm of this.arms){

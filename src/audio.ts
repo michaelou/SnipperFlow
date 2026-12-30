@@ -6,6 +6,7 @@ type Voice={source:AudioBufferSourceNode,tone:BiquadFilterNode,gain:GainNode,tim
 let audio:AudioContext,master:GainNode,noise:AudioBuffer
 // Effects share a saturating output. The location sits on its own bus so it can sink away.
 let output:GainNode,effects:GainNode,echo:ConvolverNode,world:GainNode,muffle:BiquadFilterNode
+let loudness=1.5
 let calls:AudioBuffer|undefined,transmission:AudioBufferSourceNode|undefined
 let call=0
 let mix:GainNode,air:BiquadFilterNode,wind:GainNode
@@ -131,9 +132,9 @@ export function sound(kind:Sound,rate=1,delay=0,volume=1){
   if(kind==='shot'){
     if(!shots.length)return
     // The takes already carry their echoes.
-    shot=play(shots[Math.floor(Math.random()*shots.length)],1.5,.975+Math.random()*.05,0,20000,output)
+    shot=play(shots[Math.floor(Math.random()*shots.length)],loudness=1.5*volume,.975+Math.random()*.05,0,volume<1?2400:20000,output)
     // Ears close for a moment after the blast.
-    sink(.3,900,.004);sink(1,20000,.4,audio.currentTime+.28)
+    sink(volume<1?.7:.3,volume<1?6000:900,.004);sink(1,20000,.4,audio.currentTime+.28)
     return
   }
   if(kind in library){
@@ -191,7 +192,7 @@ export const cinema={
     source.playbackRate.setValueAtTime(source.playbackRate.value,now+.08)
     source.playbackRate.exponentialRampToValueAtTime(.2,now+sag)
     veil.frequency.setValueAtTime(18000,now+.08);veil.frequency.exponentialRampToValueAtTime(520,now+sag)
-    gain.gain.setValueAtTime(1.5,now+sag*.6);gain.gain.linearRampToValueAtTime(0,now+seconds*.92)
+    gain.gain.setValueAtTime(loudness,now+sag*.6);gain.gain.linearRampToValueAtTime(0,now+seconds*.92)
     scene={out,tone,voices:[shot!]}
     sink(.3,240,.12)
     play(rushing(seconds,turns),.62)

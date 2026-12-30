@@ -1,6 +1,6 @@
 import {WebGLRenderer,Texture} from 'three'
 import {Rifle} from './rifle'
-import {type Contract,type Kit,campaign,maps,skies,gates,weather,defaults,difficulties,modes,identities,classes,aliases,files,bounties,upgrades,equipment,rifles,objective,quick,daily,stars} from './content'
+import {type Contract,type Kit,campaign,maps,skies,gates,weather,defaults,difficulties,modes,identities,classes,aliases,files,bounties,upgrades,equipment,rifles,stopping,objective,quick,daily,stars} from './content'
 import {pad,level,settle,awards,decode,restore,storageIssue,exportSave} from './profile'
 import './style.css'
 import {createIcons,createElement, Scan,Layers,Trophy,Banknote,Volume2,VolumeX,Maximize,Minimize,Crosshair,ChevronsRight,Map,ChartNoAxesColumn,Settings,MapPin,ChevronRight,X} from 'lucide'
@@ -142,11 +142,11 @@ $('settings').onclick=()=>settings()
 $('stats').onclick=()=>panel('Statistics','Career  /  '+c.xp.toLocaleString()+' XP',
   '<div class="wide split"><div>'+row('Contracts completed',c.wins+' / '+c.missions)+row('Targets eliminated',c.kills)+row('Shots fired',c.shots)+
   row('Accuracy',accuracy(c))+row('Civilians hit',c.civilians)+row('Best payout',cash(c.best))+row('Total earned',cash(c.total))+
-  row('Best streak',c.streak)+row('Range record',c.rangeBest?c.rangeBest+' shots':'—')+'</div><div><small>Location records</small>'+
+  row('Best streak',c.streak)+row('Headshots',c.headshots)+row('Best Endless wave',c.waves||'—')+row('Range record',c.rangeBest?c.rangeBest+' shots':'—')+'</div><div><small>Location records</small>'+
   maps.map((name,i)=>row(name,cash(c.mapBest[i]))).join('')+row('Daily wins',c.dailies)+row('Perfect missions',c.perfect)+'</div></div>')
 $('awards').onclick=()=>{
   const list=awards()
-  panel('Achievements',list.filter(x=>x[1]).length+' of 30 earned','<div class="wide tiles">'+list.map(([name,ok,desc])=>
+  panel('Achievements',list.filter(x=>x[1]).length+' of '+list.length+' earned','<div class="wide tiles">'+list.map(([name,ok,desc])=>
     '<div class="record '+(ok?'complete':'')+'"><small>'+(ok?'★ Earned':'☆ Locked')+'</small><b>'+name+'</b><p>'+desc+'</p></div>').join('')+'</div>')
 }
 const face=(i:number)=>'<i class="face" style="background-position:'+i%5*25+'% '+(i<5?0:100)+'%"></i>'
@@ -181,8 +181,8 @@ function campaignPanel(map=Math.floor(Math.max(0,c.ratings.findIndex(x=>!x))/5))
   $('files').onclick=()=>filesPanel(()=>campaignPanel(map))
 }
 const rules=[
-  'Stationary marks and minimal sway.',
-  'Walking patrols, full marker assistance.',
+  'Stationary marks and minimal sway. Scared marks take cover, then return.',
+  'Walking patrols, full marker assistance. Marks who panic twice escape.',
   'Faster patrols. Only half the marks have automatic markers.',
   'Fast patrols. Use Tab or scope identification.',
   'Fastest patrols. Scope identification only. Ten rounds maximum.'
@@ -232,6 +232,7 @@ function armory(gun=c.gun){
     group(action('equip',owned?(c.gun===gun?'Equipped':'Equip'):'Buy '+cash(price))+action('range','Test at range',false))+
     '<div class="skills">'+meter('Precision',spec.accuracy)+meter('Speed',spec.rate)+meter('Stability',spec.stability)+'</div>'+
     row(spec.name+'  /  '+c.mastery[gun]+' marks',spec.capacity+' rounds • '+spec.reload.toFixed(2)+'s reload')+
+    row('One-shot kill',stopping[spec.power])+
     '</div><div><small>Shared upgrades  /  '+c.purchased.reduce((a,b)=>a+b,0)+' of '+upgrades.reduce((sum,u)=>sum+u[2].length-1,0)+'</small>'+
     upgrades.map(([name,desc,values,base,suffix],i)=>{
       const n=c.purchased[i],next=values[n+1],cost=base*(n+1)
@@ -291,6 +292,7 @@ function pause(){
   const resume=()=>{dialog.close();game!.resume()}
   panel('Paused',maps[mission.map]+' / '+mission.name,'<p>'+objective(mission)+'. '+rules[mission.difficulty]+'</p>'+
     '<p>Right-click or press Q to toggle the scope. Esc leaves the scope first. Hold over a person to identify them. Scroll to zoom, hold Shift to steady, left-click to fire, R to reload and V to replay. Orange helmets indicate civilians.</p>'+
+    '<p>Loud shots, near misses and bodies scare people. Head, neck and vital hits kill. Other hits leave a wounded mark who limps away and may bleed out for half the bounty.</p>'+
     action('resume','Resume')+(mission.mode===6?action('bank','Bank hunt',false):'')+action('options','Settings',false)+action('exit','Abandon mission',false),resume)
   $('resume').onclick=resume
   if(mission.mode===6)$('bank').onclick=()=>game!.bank()
@@ -305,7 +307,8 @@ function finish(r:Result){
     const advance=r.won&&next&&gates[next.map]<=level()
     panel(r.reason,mission.name+' / '+clock(r.time)+' / '+rating(stars(r)),
       row(mission.range?'Plates':'Marks',r.kills)+row('Accuracy',accuracy(r))+
-      (mission.range?row('Practice',r.shots+' shots'):row('Best streak',r.streak)+row('Civilians hit',r.civilians)+
+      (mission.range?row('Practice',r.shots+' shots'):row('Best streak',r.streak)+row('Headshots',r.headshots)+row('Civilians hit',r.civilians)+
+        (r.escaped.length?row('Escaped',r.escaped.length):'')+(mission.mode===6?row('Waves',r.wave)+(r.won?'':'<p>The hunt ended before you banked it. Half the payout was lost.</p>'):'')+
         (bonus?row('First clear bonus',cash(bonus)):'')+row('Payout',cash(payout)+'  /  +'+xp+' XP')+
         (before!==level()?row('Level up',level()):''))+
       (advance?action('next','Next  /  '+next!.name):'')+group(action('again','Play again',!advance)+(game!.canReplay?action('replay','Replay shot',false):''))+

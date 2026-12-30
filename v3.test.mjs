@@ -2,15 +2,26 @@ import assert from 'node:assert/strict'
 import {chromium} from 'playwright-core'
 import {pathToFileURL} from 'node:url'
 import {readFileSync} from 'node:fs'
-import {campaign,evaluate,progress,stars,bounties,upgrades,equipment,quick} from './src/content.ts'
+import {campaign,evaluate,progress,stars,bounties,upgrades,equipment,quick,rifles,injury,scare,leaves,limit} from './src/content.ts'
 
 assert.equal(campaign.length,30)
 assert.equal(upgrades.reduce((sum,u)=>sum+u[2].length-1,0),34)
 for(const m of campaign){
-  const r={kills:0,shots:0,score:0,civilians:0,time:0,ids:[],won:false}
+  const r={kills:0,shots:0,score:0,civilians:0,time:0,ids:[],won:false,escaped:[],headshots:0,wave:0,alarm:false}
   assert.equal(evaluate(m,r,10),'')
   if(m.seconds)assert.equal(evaluate(m,{...r,time:m.seconds},5),'Time expired')
-  if(m.mode===4)assert.equal(evaluate(m,{...r,shots:1},5),'Alert raised')
+  if(m.mode===4){
+    assert.equal(evaluate(m,{...r,shots:1},5),'')
+    assert.equal(evaluate(m,{...r,alarm:true},5),'Alarm raised')
+    assert.equal(evaluate(m,{...r,civilians:1},5),'Civilian hit')
+  }
+  // Lose the contract as soon as escapes put the goal out of reach.
+  if(m.mode===2)assert.equal(evaluate(m,{...r,escaped:[m.wanted]},5),'Mark escaped')
+  else if(m.mode!==1&&!m.security){
+    const spare=[...Array(10-m.goal).keys()]
+    assert.equal(evaluate(m,{...r,escaped:spare},5),'')
+    assert.equal(evaluate(m,{...r,escaped:[...spare,9]},5),'Too many escaped')
+  }
   if(m.mode===5)assert.equal(evaluate(m,r,0),'Out of ammo')
   if(m.mode===2)assert.equal(progress(m,{...r,ids:[(m.wanted+1)%10]}),0)
   for(let id=0;id<10&&progress(m,r)<m.goal;id++){
@@ -19,8 +30,37 @@ for(const m of campaign){
   assert.equal(evaluate(m,r,0),'Mission complete')
   assert.equal(stars({...r,won:true}),3)
 }
-assert.equal(evaluate(quick(0,6,0,1),{kills:10},0),'')
-console.log('Campaign goals, failure conditions and endless waves passed.')
+const endless=quick(0,6,0,1),wave={kills:24,score:0,escaped:[1,4]}
+assert.equal(evaluate(endless,wave,5),'')
+assert.equal(evaluate(endless,wave,0),'Out of ammo')
+assert.equal(evaluate(endless,{...wave,escaped:[1,4,4]},5),'Too many escaped')
+assert.equal(limit,3)
+// Where a round lands decides what it does.
+assert.equal(injury('head',['Skull','Brain'],1).lethal,true)
+assert.equal(injury('torso',['Ribs','Heart'],1).title,'Heart shot')
+assert.equal(injury('torso',['Intestines'],1).lethal,false)
+assert.equal(injury('torso',['Intestines'],2).lethal,true)
+assert.equal(injury('leg',['Thigh bone'],2).lethal,false)
+assert.equal(injury('leg',['Thigh bone'],3).lethal,true)
+assert.equal(injury('arm',[],1,true).lethal,true)
+assert.ok(injury('head',[],1).bonus>injury('torso',['Heart'],1).bonus)
+// Nerves fray with difficulty, distance calms, and subsonic rounds go unheard.
+for(let d=1;d<5;d++)assert.ok(scare('near',1,d)>scare('near',1,d-1))
+assert.ok(scare('near',1,1)>1&&scare('near',6,1)<.25)
+assert.equal(scare('shot',0,2,true),0)
+assert.equal(leaves(0,5,5000),false)
+assert.equal(leaves(1,1,300),false)
+assert.equal(leaves(1,2,300),true)
+// Every rifle must beat each cheaper one at something that affects play.
+const traits=rifles.map((_,gun)=>{
+  const {sway,accuracy,cycle,reload,capacity,power}=equipment({gun,tiers:Array(10).fill(0)})
+  return [-sway/accuracy,-cycle,-reload,capacity,power]
+})
+traits.forEach((t,i)=>traits.slice(0,i).forEach((cheap,j)=>
+  assert.ok(t.some((v,k)=>v>cheap[k]+1e-6),rifles[i][0]+' is no better than '+rifles[j][0])))
+// Each step up in price has to steady the aim, or make up for it in stopping power.
+assert.ok(traits[2][0]>traits[0][0])
+console.log('Campaign goals, failure conditions, wounds, nerves, rifle balance and endless waves passed.')
 
 const legacy={cash:185000,total:300000,best:57000,kills:255,shots:300,missions:50,wins:41,civilians:4,
   gear:['mag','optic','stock','bolt'],timed:true,assist:true,camera:'off',muted:true,volume:22,sensitivity:87,radio:false}
