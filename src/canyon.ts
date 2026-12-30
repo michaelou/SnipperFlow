@@ -134,7 +134,7 @@ export function canyon(scene:T.Scene){
   })
   const hauler=new Model();truck(0,0,hauler);scene.add(hauler.bake(false))
   const {burst,dust}=debris(scene,0xd8a679)
-  return {sky,yard,obstacles,cover:[yard,hauler] as T.Object3D[],burst,dust,lanes,long:true,
+  return {sky,yard,obstacles,cover:[yard,hauler] as T.Object3D[],burst,dust,lanes,traffic:[430],long:true,
     breeze(x:number,z:number){
       const speed=Math.hypot(x,z)
       socks.forEach((s,i)=>{

@@ -1,6 +1,6 @@
 import {WebGLRenderer,Texture} from 'three'
 import {Rifle} from './rifle'
-import {type Contract,type Kit,campaign,maps,skies,gates,weather,defaults,difficulties,modes,identities,classes,aliases,files,bounties,upgrades,equipment,rifles,stopping,canyon,objective,quick,daily,stars} from './content'
+import {type Contract,type Kit,campaign,maps,skies,gates,weather,defaults,difficulties,modes,identities,classes,aliases,files,bounties,upgrades,equipment,rifles,stopping,canyon,objective,named,guide,forecast,scripted,quick,daily,stars} from './content'
 import {pad,level,settle,awards,decode,restore,storageIssue,exportSave} from './profile'
 import './style.css'
 import {createIcons,createElement, Scan,Layers,Trophy,Banknote,Volume2,VolumeX,Maximize,Minimize,Crosshair,ChevronsRight,Map,ChartNoAxesColumn,Settings,MapPin,ChevronRight,X} from 'lucide'
@@ -187,9 +187,11 @@ const rules=[
   'Fast patrols. Use Tab or scope identification.',
   'Fastest patrols. Scope identification only. Ten rounds maximum.'
 ]
+// Scripted contracts explain themselves. The rest depend on the difficulty.
+const conduct=(m:Contract)=>guide[m.mode]??rules[m.difficulty]
 function brief(m:Contract,back:()=>void){
   panel(m.name,maps[m.map]+' / '+weather[m.weather],(m.wanted!==undefined?dossier(m.wanted):'')+
-    row(modes[m.mode],difficulties[m.difficulty])+'<p>'+objective(m)+'. '+rules[m.difficulty]+'</p>'+
+    row(modes[m.mode],difficulties[m.difficulty])+'<p>'+objective(m)+'.</p><p>'+conduct(m)+'</p><p>'+forecast[m.weather]+'.</p>'+
     row('First completion',m.daily===c.daily||m.index!==undefined&&c.ratings[m.index]?'Paid':cash(m.fee))+
     action('start','Deploy  /  '+equipment(c).name)+action('back','Back',false),back)
   $('back').onclick=back;$('start').onclick=()=>start(m)
@@ -199,8 +201,8 @@ function contracts(map=c.map){
   const m=quick(map,c.mode,c.climate,c.difficulty,wanted),day=daily(),available=gates[map]<=level()
   panel('Contracts','Custom operation  /  Level '+level(),'<div class="wide">'+mapTiles(map)+'<div class="split"><div>'+
     options('mode','Operation',modes,c.mode)+options('climate','Weather',weather,c.climate)+options('difficulty','Difficulty',difficulties,c.difficulty)+
-    (c.mode===2?options('wanted','Mark',identities,wanted):'')+
-    '<p>'+objective(m)+'. '+rules[c.difficulty]+'</p>'+
+    (named(c.mode)?options('wanted','Mark',identities,wanted):'')+
+    '<p>'+objective(m)+'.</p><p>'+conduct(m)+'</p><p>'+forecast[c.climate]+'.</p>'+
     (available?action('start','Deploy  /  '+(100+c.difficulty*20)+'% cash & XP'):row('Locked','Level '+gates[map]))+
     '</div><div class="record"><small>Daily contract  /  '+(day.daily===c.daily?'Paid':cash(day.fee))+'</small><h3>'+maps[day.map]+'  /  '+modes[day.mode]+'</h3><p>'+objective(day)+'. New assignment at midnight UTC.</p>'+
     action('daily','Review daily',false)+action('files','View dossiers',false)+'</div></div></div>')
@@ -211,7 +213,7 @@ function contracts(map=c.map){
   for(const key of ['mode','climate','difficulty'] as const)$(key).onchange=()=>{
     c[key]=value(key);c.timed=c.mode===3;refresh();contracts(map)
   }
-  if(c.mode===2)$('wanted').onchange=()=>{wanted=value('wanted');contracts(map)}
+  if(named(c.mode))$('wanted').onchange=()=>{wanted=value('wanted');contracts(map)}
   $('daily').onclick=()=>brief(day,()=>contracts(map))
   $('files').onclick=()=>filesPanel(()=>contracts(map))
   if(available)$('start').onclick=()=>start(m)
@@ -292,8 +294,9 @@ function home(){
 }
 function pause(){
   const resume=()=>{dialog.close();game!.resume()}
-  panel('Paused',maps[mission.map]+' / '+mission.name,'<p>'+objective(mission)+'. '+rules[mission.difficulty]+'</p>'+
-    '<p>Right-click or press Q to toggle the scope. Esc leaves the scope first. Hold over a person to identify them. Scroll to zoom, hold Shift to steady, left-click to fire, R to reload and V to replay. Orange helmets indicate civilians.</p>'+
+  panel('Paused',maps[mission.map]+' / '+mission.name,'<p>'+objective(mission)+'. '+(mission.range?rules[mission.difficulty]:conduct(mission)+' '+forecast[mission.weather]+'.')+'</p>'+
+    (game!.clues.length?'<ul>'+game!.clues.map(c=>'<li>'+c+'</li>').join('')+'</ul>':'')+
+    '<p>Right-click or press Q to toggle the scope. Esc leaves the scope first. Hold over a person to identify them. Scroll to zoom, hold Shift to steady, F to tag, left-click to fire, R to reload and V to replay. Orange helmets indicate civilians.</p>'+
     '<p>Loud shots, near misses and bodies scare people. Head, neck and vital hits kill. Other hits leave a wounded mark who limps away and may bleed out for half the bounty.</p>'+
     (mission.map===canyon?'<p>At this range rounds drop and drift. Scan a mark for the dial setting, turn the scope with the arrow keys, and aim ahead of anyone moving. Press 0 to return to zero.</p>':'')+
     action('resume','Resume')+(mission.mode===6?action('bank','Bank hunt',false):'')+action('options','Settings',false)+action('exit','Abandon mission',false),resume)
@@ -311,7 +314,7 @@ function finish(r:Result){
     panel(r.reason,mission.name+' / '+clock(r.time)+' / '+rating(stars(r)),
       row(mission.range?'Plates':'Marks',r.kills)+row('Accuracy',accuracy(r))+
       (mission.range?row('Practice',r.shots+' shots'):row('Best streak',r.streak)+row('Headshots',r.headshots)+row('Civilians hit',r.civilians)+
-        (r.escaped.length?row('Escaped',r.escaped.length):'')+(mission.mode===6?row('Waves',r.wave)+(r.won?'':'<p>The hunt ended before you banked it. Half the payout was lost.</p>'):'')+
+        (mission.mode>=scripted&&r.wrong?row('Wrong people shot',r.wrong):'')+(r.escaped.length?row('Escaped',r.escaped.length):'')+(mission.mode===6?row('Waves',r.wave)+(r.won?'':'<p>The hunt ended before you banked it. Half the payout was lost.</p>'):'')+
         (bonus?row('First clear bonus',cash(bonus)):'')+row('Payout',cash(payout)+'  /  +'+xp+' XP')+
         (before!==level()?row('Level up',level()):''))+
       (advance?action('next','Next  /  '+next!.name):'')+group(action('again','Play again',!advance)+(game!.canReplay?action('replay','Replay shot',false):''))+

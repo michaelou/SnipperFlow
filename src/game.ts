@@ -1,11 +1,12 @@
 import {clone} from 'three/addons/utils/SkeletonUtils.js'
 import {Fall} from './fall'
-import {type Contract,type Kit,type Region,type Injury,equipment,objective,evaluate,progress,injury,limit,maps,visions,difficulties} from './content'
+import {type Contract,type Kit,type Region,type Injury,equipment,objective,evaluate,progress,injury,limit,maps,visions,difficulties,scripted,rewards,muffle,sight,thunder,storm} from './content'
 import {Ground} from './ground'
 import {Solid} from './solid'
 import {Sway} from './sway'
 import {fly,reach,solve,tilt,zero,breeze,gust,tick as grain,type Step,type Vec} from './ballistics'
 import {Crowd} from './crowd'
+import {Scenario} from './scenario'
 import {Gore,Interior,autopsy,type Autopsy,type Wound} from './gore'
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js'
 import {ambience,cinema,radio,sound} from './audio'
@@ -30,6 +31,7 @@ type Flight={route:Step[],mark:Actor,point:T.Vector3,dir:T.Vector3,side:T.Vector
 type Hole={t:number,point:T.Vector3,power:number,prop?:T.Mesh}
 type Round={path:Step[],t:number,power:number,holes:Hole[],end:{t:number,point:T.Vector3,kind:'wall'|'floor'|'plate'|'sky',prop?:T.Mesh},
   intended?:Actor,scoped:boolean,call:string,streak:T.Line}
+const gathering=[[-46,342,4],[-24,344,4],[-3,341,4],[19,343,4],[42,342,4],[-36,362,4],[-13,364,4],[9,361,4],[31,363,4],[52,362,4],[-46,382,4],[-22,384,4],[2,381,4],[26,383,4]]
 const approach=1.94,dissection=3.1,aftermath=2.3,spin=42
 const pace=()=>[1.8,1,.62][career.duration]
 // Seconds for a sound at the mark to reach the shooter.
@@ -55,9 +57,15 @@ export class Game{
   private returnToReport?:()=>void
   get canReplay(){return !!this.lastShot}
   private crowd?:Crowd
+  private scenario?:Scenario
+  private ground!:Ground
+  private stormy=0
+  get clues(){return this.scenario?.clues??[]}
   private get unlimited(){return !!this.mission.range}
-  // Silent contracts issue subsonic rounds. Nobody hears the rifle.
-  private get quiet(){return this.mission.mode===4}
+  // Silent contracts and staged accidents issue subsonic rounds.
+  private get quiet(){return this.mission.mode===4||this.mission.mode===10}
+  // Nobody is named or marked while the player has to work out who is who.
+  private get hidden(){return !!this.scenario?.hidden}
   private get supply(){return this.mission.difficulty===4?10:30}
   // Each Endless wave is one step harder than the last.
   private get difficulty(){return Math.min(4,this.mission.difficulty+Math.max(0,this.result.wave-1))}
@@ -71,6 +79,7 @@ export class Game{
   private transition=0
   private lensFov=6
   private focus?:Actor
+  private under?:Actor
   private dwell=0
   private unlockedAt=-1000
   private bolt=false
@@ -187,7 +196,8 @@ export class Game{
         this.notify(visions[this.vision])
       }
       if(e.key==='Shift')this.steady=true
-      if(e.key==='Tab'&&this.difficulty<4)this.scan=true
+      if(e.key==='Tab'&&this.difficulty<4&&!this.hidden)this.scan=true
+      if(e.code==='KeyF')this.tag()
       if(e.code==='KeyR')this.load()
       if(e.code==='KeyQ')this.scope()
     })
@@ -195,6 +205,13 @@ export class Game{
       if(e.key==='Shift')this.steady=false
       if(e.key==='Tab')this.scan=false
     })
+  }
+  // Mark a suspect, so they can be followed around the scene.
+  private tag(){
+    const a=this.zoom?this.focus:this.under
+    if(!a||!a.alive)return
+    a.tagged=!a.tagged;sound('click')
+    this.notify(a.tagged?'Tagged':'Tag removed',.9)
   }
   private turn(up:number,right:number,step:number){
     const set=(v:number,d:number,limit:number)=>Math.round(clamp(v+d*step,-limit,limit)*10)/10
@@ -239,10 +256,12 @@ export class Game{
       a.setDifficulty(m.difficulty)
     }
     this.result={kills:0,shots:0,score:0,civilians:0,time:0,streak:0,ids:[],moving:0,far:0,broken:0,reason:'',won:false,
-      escaped:[],headshots:0,wave:Number(m.mode===6),alarm:false}
+      escaped:[],headshots:0,wave:Number(m.mode===6),alarm:false,targets:0,wrong:0,lost:false,exposed:false,spent:false}
+    this.scenario=undefined;this.stormy=0
     this.port.update(0);this.port.dust(2)
     this.wave()
     this.crowd=m.range?undefined:this.populate()
+    if(this.crowd&&m.mode>=scripted)this.scenario=this.script(this.crowd)
     this.cursor.set(innerWidth/2,innerHeight/2)
     const supply=m.mode===5?m.goal:this.supply
     this.ammo=Math.min(this.capacity,supply);this.reserve=supply-this.ammo
@@ -254,9 +273,12 @@ export class Game{
     this.resume()
   }
   private populate(){
-    return new Crowd(new Ground(this.port.yard,origin,this.port.long),this.actors,this.difficulty,this.quiet,this.spec.noise,origin,{
+    this.ground=new Ground(this.port.yard,origin,this.port.long)
+    const climate=this.mission.weather
+    const crowd=new Crowd(this.ground,this.actors,this.difficulty,this.mission.mode===4,this.quiet?Math.max(0,this.spec.noise-1):this.spec.noise,origin,{
       escaped:a=>{
-        if(a.value<0)return
+        if(this.scenario?.isTarget(a))this.result.lost=true
+        if(a.value<0||this.hidden)return
         this.result.escaped.push(a.id)
         this.notify(a.identity+' escaped'+(this.mission.mode===6?'  •  '+this.result.escaped.length+' of '+limit:''),2)
       },
@@ -267,6 +289,16 @@ export class Game{
         this.gore.spray(at,new V(0,-1,0),.5,5,.6)
       }
     })
+    crowd.hearing=()=>muffle(climate,this.result.time)
+    crowd.sight=at=>sight(climate,this.port.lit(at))
+    return crowd
+  }
+  private script(crowd:Crowd){
+    const {port,result}=this
+    return new Scenario({scene:this.scene,actors:this.actors,ground:this.ground,solid:this.solid,crowd,origin,mission:this.mission,
+      cover:port.cover,props:port.props,obstacles:port.obstacles,traffic:port.traffic,long:!!port.long,
+      tell:(text,seconds)=>this.notify(text,seconds),sound:(kind,at)=>sound(kind,1,at?lag(at):0),
+      burst:(at,size)=>port.burst(at,size),lose:()=>{result.lost=true},spent:()=>{result.spent=true},crush:(a,from)=>this.crush(a,from)})
   }
   private advance(){
     const r=this.result
@@ -362,7 +394,9 @@ export class Game{
     return middle.y<joint('thigh_L').y-.04?'leg':'torso'
   }
   private wave(){
-    const positions=(this.port.lanes??lanes).map(([x,z,r],i)=>{
+    // Scripted contracts need everyone within walking distance of each other.
+    const near=this.port.long&&this.mission.mode>=scripted?gathering:undefined
+    const positions=(near??this.port.lanes??lanes).map(([x,z,r],i)=>{
       if(!this.mission.map||this.mission.range||this.port.long)return [x,z,r]
       const shift=Math.sin(i*17+this.mission.map*13)
       return [x+shift*1.35,z+shift*(z<65?1.7:2.7),r]
@@ -598,6 +632,7 @@ export class Game{
   }
   private puncture(h:Hole){
     this.port.burst(h.point,this.scatter(h.point));sound('debris',1,lag(h.point))
+    if(h.prop&&this.scenario?.trip(h.prop)){this.result.broken++;this.notify(h.prop.name==='Fuel'?'Fuel detonated':'Load released',1);return}
     if(h.prop&&h.prop.visible){this.port.smash(h.prop);this.result.broken++;this.notify(h.prop.name+' destroyed',.8)}
   }
   private scatter(p:T.Vector3){return Math.max(1,origin.distanceTo(p)/170)}
@@ -652,6 +687,8 @@ export class Game{
       const p=intended.body.position,s=reach(r.path,origin,Math.hypot(p.x-origin.x,p.z-origin.z))
       if(s)r.call=this.callout(s,intended)
     }
+    // Hitting something on purpose is no miss.
+    if(r.holes.some(h=>h.prop))return
     const blocked=end.kind==='wall'&&intended?.alive&&end.point.distanceTo(origin)<intended.body.position.distanceTo(origin)-1
     this.notify(blocked?'Shot blocked':'Miss'+(r.scoped&&r.call&&this.difficulty<3?'  •  '+r.call:''),blocked?.8:1.6)
   }
@@ -701,11 +738,8 @@ export class Game{
     // Without the camera, the slap of the hit has to travel back.
     sound('hit',f.xray?.52:1,this.flight?0:lag(point),this.flight?1:.5)
     const r=this.result
-    if(mark.value<0){
-      this.streak=0;r.civilians++;r.score+=mark.value
-      this.notify('Civilian  •  '+cash(mark.value))
-      return
-    }
+    r.exposed=true
+    if(this.mourn(mark)||this.blown())return
     this.streak++;r.kills++;r.ids.push(mark.id)
     if(wound.region==='head')r.headshots++
     if(mark.moving)r.moving++
@@ -714,13 +748,42 @@ export class Game{
     r.streak=Math.max(r.streak,this.streak)
     const multiplier=this.streak>=5?2:this.streak>=3?1.5:1
     const bonus=wound.bonus+(mark.moving?.3:0)+(range>280?.5:range>105?.25:0)
-    const award=Math.round(mark.value*(1+bonus)*multiplier)
+    const award=Math.round(this.worth(mark)*(1+bonus)*multiplier)
     r.score+=award
     this.notify((wound.bonus?wound.title:mark.name)+'  +'+cash(award)+(multiplier>1?'  •  '+multiplier+'× streak':''))
+  }
+  // Civilians cost money. In a hunt for one person, so does everyone else.
+  private mourn(mark:Actor){
+    const r=this.result,wrong=this.hidden&&!this.scenario!.isTarget(mark)
+    if(this.scenario?.isTarget(mark))r.targets!++
+    if(mark.value>0&&!wrong)return false
+    this.streak=0
+    if(mark.value<0){r.civilians++;r.score+=mark.value;this.notify('Civilian  •  '+cash(mark.value))}
+    else{r.wrong!++;this.notify('Wrong person  •  '+mark.identity,2.4)}
+    return true
+  }
+  // A bullet earns nothing when the client paid for an accident.
+  private blown(){
+    if(this.mission.mode!==10)return false
+    this.result.kills++;this.notify('That was no accident',2.4)
+    return true
+  }
+  private worth(mark:Actor){return this.scenario?.isTarget(mark)?rewards[this.mission.mode]:mark.value}
+  // Hit by a falling load or a blast. Nobody suspects a rifle.
+  private crush(mark:Actor,from:T.Vector3){
+    const r=this.result,dir=mark.body.position.clone().sub(from).setY(0)
+    if(dir.lengthSq()<.04)dir.set(.4,0,1)
+    mark.hit(mark.chest.getWorldPosition(new V()),dir.normalize().setY(.12),this.port.obstacles)
+    if(career.gore)this.gore.settle(mark.body)
+    this.crowd!.fell(mark);sound('hit',.8,lag(mark.body.position),.5)
+    if(this.mourn(mark))return
+    r.kills++;r.ids.push(mark.id);r.score+=this.worth(mark)
+    this.notify((this.scenario!.isTarget(mark)?'Tragic accident':mark.name)+'  +'+cash(this.worth(mark)),2)
   }
   // A limb or gut shot leaves the mark running, bleeding or both.
   private injure(f:Flight){
     const {mark,path,wound,dir}=f
+    this.result.exposed=true
     this.crowd!.hurt(mark,wound)
     if(career.gore){
       this.gore.bleed(mark.fabric,path,mark.body,false)
@@ -730,9 +793,10 @@ export class Game{
     this.notify(wound.title+'  •  '+mark.identity+' wounded',2)
   }
   private expire(a:Actor){
-    const r=this.result,award=Math.round(a.value*.5)
+    const r=this.result,award=Math.round(this.worth(a)*.5)
     a.hit(a.chest.getWorldPosition(new V()),new V(0,-.3,.25),this.port.obstacles)
     this.gore.settle(a.body);this.crowd!.fell(a)
+    if(this.mourn(a)||this.blown())return
     r.kills++;r.ids.push(a.id);r.score+=award
     this.notify(a.identity+' bled out  +'+cash(award),2)
   }
@@ -946,10 +1010,13 @@ export class Game{
       return
     }
     if(!ready)sound('lock')
+    const unknown=this.hidden&&person.value>0
     const meters=Math.round(origin.distanceTo(person.body.position))
     const status=person.status
-    const body=(person.value>0?'<i class="face" style="background-position:'+person.id%5*25+'% '+(person.id<5?0:100)+'%"></i>':'')+'<small>'+(person.value<0?'Civilian • Hold fire':'Target identified')+'</small><strong>'+person.identity+'</strong><em>'+person.name+'</em>'+
-        '<div>Range <b>'+meters+' M</b></div>'+(person.value>0?this.advice(person,meters):'')+'<div>'+(person.value<0?'Penalty':'Bounty')+' <b>'+cash(person.value)+'</b></div><div>Status <b>'+status+'</b></div>'
+    const body=unknown?'<small>'+(person.tagged?'Tagged suspect':'Unidentified')+'</small><strong>Unknown</strong><em>Check the clues</em>'+
+      '<div>Range <b>'+meters+' M</b></div>'+this.advice(person,meters)+'<div>Status <b>'+status+'</b></div><div>F <b>'+(person.tagged?'Remove tag':'Tag suspect')+'</b></div>':
+      (person.value>0?'<i class="face" style="background-position:'+person.id%5*25+'% '+(person.id<5?0:100)+'%"></i>':'')+'<small>'+(person.value<0?'Civilian • Hold fire':'Target identified')+'</small><strong>'+person.identity+'</strong><em>'+person.name+'</em>'+
+        '<div>Range <b>'+meters+' M</b></div>'+(person.value>0?this.advice(person,meters):'')+'<div>'+(person.value<0?'Penalty':'Bounty')+' <b>'+cash(this.worth(person))+'</b></div><div>Status <b>'+status+'</b></div>'
     if(p.innerHTML!==body)p.innerHTML=body
   }
   private hud(){
@@ -959,15 +1026,19 @@ export class Game{
     if(this.flight)return
     const m=this.mission
     const count=m.mode===6?pad(r.kills)+' marks • Wave '+r.wave+' • '+r.escaped.length+' / '+limit+' escaped':m.mode===1?cash(r.score)+' / '+cash(m.goal):
-      pad(progress(m,r))+' / '+pad(m.goal)+(m.wanted!==undefined||m.security?' • '+objective(m):m.range?' plates':' marks')
+      pad(progress(m,r))+' / '+pad(m.goal)+(m.mode>=scripted?m.mode===8?' targets':' target':m.wanted!==undefined||m.security?' • '+objective(m):m.range?' plates':' marks')
     if($('count').textContent!==count)$('count').textContent=count
+    const clues=this.clues.map(c=>'<li>'+c+'</li>').join('')
+    if($('clues').innerHTML!==clues)$('clues').innerHTML=clues
+    const note=[this.scenario?.note,thunder(m.weather,r.time)?'Thunder • Shots go unheard':''].filter(Boolean).join('  •  ')
+    if($('note').textContent!==note)$('note').textContent=note
     const time=clock(m.seconds?Math.ceil(Math.max(0,m.seconds-r.time)):r.time)
     if($('timer').textContent!==time)$('timer').textContent=time
     const amount=cash(r.score)
     if($('payout').textContent!==amount)$('payout').textContent=amount
     const ammo='<small>'+(this.reload?'Reloading':!this.ammo?'R • Reload':this.spec.name)+'</small><br><strong>'+pad(this.ammo)+'</strong> / '+(this.unlimited?'∞':pad(this.reserve))
     if($('ammo').innerHTML!==ammo)$('ammo').innerHTML=ammo
-    const guide=(this.zoom?'RMB / Q / Esc Exit scope　 Wheel Zoom　 Shift Steady　 '+(this.port.long?'Arrows Dial　 0 Zero　 ':'')+'R Reload　 P Pause':'RMB Scope　 LMB Fire　 '+(this.difficulty<4?'Tab Bounties　 ':'')+'R Reload　 Esc Pause')+(this.canReplay?'　 V Replay':'')+(this.spec.vision?'　 N Vision':'')
+    const guide=(this.zoom?'RMB / Q / Esc Exit scope　 Wheel Zoom　 Shift Steady　 '+(this.hidden?'F Tag　 ':'')+(this.port.long?'Arrows Dial　 0 Zero　 ':'')+'R Reload　 P Pause':'RMB Scope　 LMB Fire　 '+(this.hidden?'F Tag　 ':this.difficulty<4?'Tab Bounties　 ':'')+'R Reload　 Esc Pause')+(this.canReplay?'　 V Replay':'')+(this.spec.vision?'　 N Vision':'')
     if($('guide').textContent!==guide)$('guide').textContent=guide
   }
   private tick=(now:number)=>{
@@ -987,12 +1058,16 @@ export class Game{
       if(!this.flight)this.view(0)
     }else{
       if(!this.endDelay)r.time+=delta
+      const strike=Math.floor(r.time/storm)
+      if(this.mission.weather===2&&strike>this.stormy)sound('thunder')
+      this.stormy=strike
       this.sway.update(dt,this.steady&&!!this.zoom)
       // A pounding pulse is the cue to fire between beats, or to let go.
       if(this.sway.beat&&this.zoom&&(this.sway.winded||this.holding&&this.sway.breath<this.spec.breath*.6))sound('heart',1.15,0,.35)
       if(this.sway.winded&&!this.gasped){this.notify('Out of breath',1.2)}
       this.gasped=this.sway.winded
       if(!this.endDelay){
+        this.scenario?.update(dt)
         this.crowd?.update(dt);r.alarm=!!this.crowd?.alarm
         if(this.mission.mode===6&&r.escaped.length<limit&&this.actors.every(a=>a.value<0||!a.alive))this.advance()
       }
@@ -1015,9 +1090,10 @@ export class Game{
       if(this.transition>0&&this.transition<1){
         this.ctx.clearRect(0,0,innerWidth,innerHeight)
       }else{
-        const person=optics(this.ctx,this.camera,this.actors,this.aim,this.zoom,this.holding,this.scan,Math.max(0,this.recoil-.52)*4,this.difficulty,this.spec.gun,this.sway.breath,this.mission.weather===2,r.time,
+        const person=optics(this.ctx,this.camera,this.actors,this.aim,this.zoom,this.holding,this.scan,Math.max(0,this.recoil-.52)*4,this.difficulty,this.spec.gun,this.sway.breath,this.mission.weather===2,r.time,this.hidden,this.scenario?.targets,
           {mil:innerHeight/2/Math.tan(this.camera.fov*Math.PI/360)/1000,dial:this.dial,wind:air,winded:this.sway.winded,show:!!this.port.long||!!this.dial.up||!!this.dial.right})
         if(this.mission.range&&this.port.long&&this.zoom)this.coach()
+        this.under=person
         this.identify(person,dt)
       }
       // A bleeding mark or a round in the air can still finish the contract.

@@ -1,7 +1,7 @@
 import {career} from './profile'
 import * as foley from './foley'
 
-export type Sound='click'|'shot'|'hit'|'load'|'lock'|'bolt'|'debris'|'scope'|'crack'|'splat'|'heart'|'drop'
+export type Sound='click'|'shot'|'hit'|'load'|'lock'|'bolt'|'debris'|'scope'|'crack'|'splat'|'heart'|'drop'|'thunder'|'blast'
 type Voice={source:AudioBufferSourceNode,tone:BiquadFilterNode,gain:GainNode,time:number}
 let audio:AudioContext,master:GainNode,noise:AudioBuffer
 // Effects share a saturating output. The location sits on its own bus so it can sink away.
@@ -157,6 +157,15 @@ export function sound(kind:Sound,rate=1,delay=0,volume=1){
     src.connect(filter).connect(gain).connect(output)
     src.start(time)
     src.stop(time+duration)
+  }
+  if(kind==='thunder'){
+    layer(0,.5,.3,900)
+    for(let i=0;i<7;i++)layer(.15+i*.38+Math.random()*.2,1.4,.42*(1-i*.1),150+Math.random()*110)
+    return
+  }
+  if(kind==='blast'){
+    layer(0,.09,.8*volume,7000);layer(0,.7,1.1*volume,700);layer(0,1.1,.9*volume,90,95);layer(.1,2.4,.5*volume,260)
+    return
   }
   if(kind==='scope'){
     layer(0,.15,.23,1600);layer(.09,.17,.1,3500)

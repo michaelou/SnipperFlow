@@ -3,7 +3,7 @@ import {career,cash} from './profile'
 import type {Actor} from './actors'
 
 const gold='#ffad39'
-export function optics(ctx:CanvasRenderingContext2D,camera:T.PerspectiveCamera,actors:Actor[],point:T.Vector2,zoom:number,steady:boolean,scan:boolean,flash:number,difficulty:number,gun:number,breath:number,rain:boolean,time:number,
+export function optics(ctx:CanvasRenderingContext2D,camera:T.PerspectiveCamera,actors:Actor[],point:T.Vector2,zoom:number,steady:boolean,scan:boolean,flash:number,difficulty:number,gun:number,breath:number,rain:boolean,time:number,hidden:boolean,wanted:ReadonlySet<Actor>|undefined,
   scope:{mil:number,dial:{up:number,right:number},wind:{x:number},winded:boolean,show:boolean}){
   const w=innerWidth,h=innerHeight,x=point.x,y=point.y
   const rad=Math.min(w,h)*.47
@@ -90,11 +90,11 @@ export function optics(ctx:CanvasRenderingContext2D,camera:T.PerspectiveCamera,a
     const diff=Math.hypot(px-x,py-y)
     if(zoom&&diff>rad-.8*size)continue
     if(diff<Math.max(size*1.35,zoom?65:24)&&diff<best){best=diff;focus=a}
-    if(((career.assist&&(difficulty<2||difficulty===2&&a.id<5))||scan&&difficulty<4)&&a.value>0){
+    if(a.tagged||!hidden&&(!wanted||wanted.has(a))&&((career.assist&&(difficulty<2||difficulty===2&&a.id<5))||scan&&difficulty<4)&&a.value>0){
       const top=py-size*.89-9
       ctx.save();ctx.translate(px,top);ctx.rotate(Math.PI/4)
       ctx.fillStyle='#100c08aa';ctx.fillRect(-5,-5,10,10)
-      ctx.lineWidth=1.8;ctx.strokeStyle=a.plan==='patrol'||a.plan==='return'?gold:a.plan==='freeze'?'#ffe9a8':'#ff5b3d';ctx.strokeRect(-4,-4,8,8)
+      ctx.lineWidth=1.8;ctx.strokeStyle=a.tagged?'#5fd4ff':a.plan==='patrol'||a.plan==='return'||a.plan==='errand'?gold:a.plan==='freeze'?'#ffe9a8':'#ff5b3d';ctx.strokeRect(-4,-4,8,8)
       ctx.restore()
       if(scan)label(cash(a.value),px,top-25,gold)
     }
@@ -104,7 +104,7 @@ export function optics(ctx:CanvasRenderingContext2D,camera:T.PerspectiveCamera,a
   if(focus&&!scan&&!zoom&&difficulty<3){
     const value=focus.value
     const meters=Math.round(focus.body.position.distanceTo(camera.position))
-    label(focus.name.toUpperCase()+'  '+cash(value)+'  •  '+meters+' M',
+    label((hidden&&value>0?'UNKNOWN':focus.name.toUpperCase()+'  '+cash(value))+'  •  '+meters+' M',
       zoom?x:Math.min(w-140,Math.max(140,x)),zoom?y-rad*.62:Math.max(25,y-65),value<0?'#ff785e':gold)
   }
   if(flash>0){ctx.fillStyle='rgba(255,215,145,'+flash+')';ctx.fillRect(0,0,w,h)}

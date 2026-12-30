@@ -37,6 +37,15 @@ Copper Canyon opens at level 5 for contracts in any mode. It has no campaign mis
 
 **Contracts** lets you choose a location, difficulty, weather and mode. Bounty Hunter tracks your payout. Most Wanted names a specific person. Against the Clock has a deadline and 25% completion bonus. Silent Contract quiets every rifle, though the magnums and the M82 can still be heard. A mark who panics stops to raise the alarm, and you have 4.5 seconds to prevent it. A raised alarm or a civilian hit ends the contract. Perfect Shot gives one round per required mark. Endless sends waves that get harder each time, with 15 more rounds per wave (10 on Elite). Pause and choose **Bank hunt** to collect everything. Three escapes or an empty rifle end the hunt and halve the payout. The daily contract changes at midnight UTC and pays its bonus once per day, even on a location you have yet to unlock.
 
+**Scripted contracts** follow a plan of their own instead of a free choice of marks. They appear in the campaign, the daily contract and the contract menu.
+
+- **Unknown Mark** gives you clues, not a name. Nobody is named or marked, and Tab is off. Watch what people wear, carry and do: the mark might carry a case and meet the person in the red jacket, while others fit only half of that. Press F to tag suspects and keep track of them. A third clue arrives later on Recruit to Professional. Shoot the wrong person and the contract ends. Take too long and the mark leaves.
+- **The Meeting** brings two unnamed people together at a white van. They talk, then split up. Take both. When one falls, the other tries to get away.
+- **Arrival** drives a passenger in. They step out, stay a while, then ride out again. Scare them and they run for the car early.
+- **Staged Accident** forbids bullets in people. Shoot a hanging load while the mark stands under it, or the fuel drums while they stand close. You have two loads and one fuel store, and workers share the same ground.
+
+**Weather changes the job.** Heavy rain halves how well people hear a shot, and thunder hides it completely: lightning strikes every 17 seconds, and the screen tells you when to fire. Snow softens shots and shortens sight a little. In fog, people notice a body only from close by. At night they barely notice one in the dark, so shoot out the lamps first.
+
 **Armory** offers eight rifles, each with its own bullet speed, grouping, penetration and noise.
 
 | Rifle | Best at |
@@ -62,6 +71,7 @@ A round loses stopping power each time it goes through cover. Drag the preview t
 | Arrow keys | Dial the scope up, down, left or right while scoped |
 | 0 | Return the scope to its zero |
 | Hold Tab | Reveal bounties through Expert difficulty |
+| F | Tag or untag the person you are aiming at |
 | R | Reload |
 | N | Cycle purchased vision modes while scoped |
 | V | Replay the last successful shot |
@@ -80,6 +90,6 @@ Use Node.js and npm. The Windows build was tested with Node 26 and Chrome.
 - `npm ci` installs the locked dependencies.
 - `npm run dev` starts the Vite development server.
 - `npm run build` checks types, builds the site into `dist/`, and writes the portable `SniperFlow.html` at the project root.
-- `npm test` checks bullet flight, rifle roles and all 30 campaign objectives, and exercises the portable file in a temporary browser profile with Playwright and installed Chrome. Set `CHROME_CHANNEL=msedge` to test with Edge.
+- `npm test` checks bullet flight, rifle roles and all 30 campaign objectives, clues and weather rules, and exercises the portable file in a temporary browser profile with Playwright and installed Chrome. Set `CHROME_CHANNEL=msedge` to test with Edge.
 
 The main menu, panoramas and dossier portraits use the artwork described in [ART.md](ART.md). The dock, actors, vehicles, bullet, moving camera, scope, and hit detection are rendered and simulated locally. [Tevy's Casual Walker](https://tevy.dev/models/casual-walker) supplies the [CC0](https://creativecommons.org/publicdomain/zero/1.0/) rig, mesh, textures, and animation clips. The local GLB uses JPEG textures and Meshopt geometry. Clothing, headgear, vests, rifles, wounds and the anatomical skeleton and organs are generated at runtime, and each mark wears the face from their dossier portrait. Gunshots, echoes, impacts and the slowed kill-cam mix are synthesized in the browser and combined with harbor ambience and fictional dispatch announcements generated with OpenAI Sound.

@@ -62,6 +62,39 @@ export class Ground{
   private x(k:number){return this.left+(k%this.columns+.5)*cell}
   private z(k:number){return this.back+(Math.floor(k/this.columns)+.5)*cell}
   open(x:number,z:number){const k=this.at(x,z);return k>=0&&!this.solid[k]}
+  // Number every separate piece of open floor. Zero means blocked.
+  areas(){
+    const {solid,columns,rows}=this,label=new Uint16Array(solid.length),stack:number[]=[]
+    let count=0
+    for(let k=0;k<solid.length;k++){
+      if(solid[k]||label[k])continue
+      label[k]=++count;stack.push(k)
+      while(stack.length){
+        const c=stack.pop()!,i=c%columns
+        for(const n of [i?c-1:-1,i<columns-1?c+1:-1,c-columns,c+columns])
+          if(n>=0&&n<columns*rows&&!solid[n]&&!label[n]){label[n]=count;stack.push(n)}
+      }
+    }
+    return (x:number,z:number)=>{const k=this.at(x,z);return k<0?0:label[k]}
+  }
+  // Room for something this wide and deep.
+  free(x:number,z:number,w:number,d:number){
+    for(let i=-w/2;i<=w/2;i+=cell)for(let j=-d/2;j<=d/2;j+=cell)if(!this.open(x+i,z+j))return false
+    return true
+  }
+  // Something new stands here. People walk around it and can hide behind it.
+  block(x:number,z:number,w:number,d:number,h:number){
+    const pad=.4
+    for(let i=-w/2-pad;i<=w/2+pad;i+=cell/2)for(let j=-d/2-pad;j<=d/2+pad;j+=cell/2){
+      const k=this.at(x+i,z+j)
+      if(k<0)continue
+      this.solid[k]=1
+      if(Math.abs(i)>w/2||Math.abs(j)>d/2)continue
+      for(let b=0;b*band<h;b++)this.bands[k]|=1<<b
+      if(h>1.5)this.sight[k]=1
+    }
+    this.shade.fill(0)
+  }
   // March along the floor. Used for both eyesight and straight walking lines.
   private clear(ax:number,az:number,bx:number,bz:number,map:Uint8Array){
     const n=Math.ceil(Math.hypot(bx-ax,bz-az)/.2)

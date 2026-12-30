@@ -3,7 +3,7 @@ import {Model,pipe,oval,cube,lamp} from './model'
 import {harbor} from './harbor'
 import {canyon} from './canyon'
 import {debris} from './debris'
-import {skies,type Contract} from './content'
+import {skies,storm,type Contract} from './content'
 
 const V=T.Vector3, dark=0x252f39, ivory=0xe6dcc6
 function district(scene:T.Scene,id:number){
@@ -237,7 +237,7 @@ function district(scene:T.Scene,id:number){
   }
   scene.add(yard.bake(),car.bake(false))
   const {burst,dust}=debris(scene,ivory)
-  return {sky,yard,obstacles,cover:[yard,car] as T.Object3D[],burst,dust,
+  return {sky,yard,obstacles,cover:[yard,car] as T.Object3D[],traffic:island?[]:[73],burst,dust,
     update(t:number){
       car.position.set(island?200:(t*5+12)%110-55,0,-73)
       if(ice){
@@ -247,7 +247,14 @@ function district(scene:T.Scene,id:number){
     }
   }
 }
-type Place={sky:T.Texture,yard:Model,obstacles:T.Box3[],cover:T.Object3D[],burst(p:T.Vector3,size?:number):void,dust(dt:number):void,
+function halo(){
+  const c=document.createElement('canvas');c.width=c.height=128
+  const ctx=c.getContext('2d')!,g=ctx.createRadialGradient(64,64,2,64,64,64)
+  g.addColorStop(0,'#fff');g.addColorStop(.5,'#fff7');g.addColorStop(1,'#fff0')
+  ctx.fillStyle=g;ctx.fillRect(0,0,128,128)
+  return new T.CanvasTexture(c)
+}
+type Place={sky:T.Texture,yard:Model,obstacles:T.Box3[],cover:T.Object3D[],traffic:number[],burst(p:T.Vector3,size?:number):void,dust(dt:number):void,
   update(t:number):void,lanes?:number[][],long?:boolean,breeze?(x:number,z:number):void}
 export function world(scene:T.Scene,c:Contract,quality:number){
   const long=c.map===6,base:Place=long?canyon(scene):c.map?district(scene,c.map):harbor(scene)
@@ -311,15 +318,29 @@ export function world(scene:T.Scene,c:Contract,quality:number){
     prop(x,2.5,front,'Light',new T.BoxGeometry(1.35,.24,.25),0xffefba)
     prop(x+2,.36,front,'Bottle',new T.LatheGeometry([[0,-.36],[.18,-.36],[.18,.16],[.075,.26],[.075,.49],[0,.49]].map(([r,y])=>new T.Vector2(r,y))),0x2d6839)
   }
+  // Work lamps at night. Whoever stands in one of these pools can be seen.
+  const lamps:{prop:T.Mesh,light:T.PointLight,pool:T.Mesh}[]=[]
+  if(climate===5&&!c.range)for(const [x,z] of long?[[-44,-316],[4,-318],[48,-320],[-62,-392],[-16,-396],[30,-394],[-40,-474],[20,-478]]:[[-27,-61],[1,-63],[27,-61],[-25,-90],[4,-91],[26,-89],[-14,-113],[16,-113]]){
+    const reach=long?17:12
+    frames.box(x,3.1,z-.5,.16,6.2,.16,dark,pipe);frames.box(x,6.35,z-.1,1.5,.14,.9,dark)
+    const bulb=prop(x,6.1,z,'Lamp',new T.BoxGeometry(1.3,.34,.6),0xffe9b8)
+    const light=new T.PointLight(0xffd79a,long?420:230,reach*2),pool=new T.Mesh(new T.CircleGeometry(reach,40),
+      new T.MeshBasicMaterial({map:halo(),color:0xffc878,transparent:true,opacity:.3,blending:T.AdditiveBlending,depthWrite:false,fog:false}))
+    light.position.set(x,5.6,z+.4);pool.rotation.x=-Math.PI/2;pool.position.set(x,.06,z)
+    scene.add(light,pool);lamps.push({prop:bulb,light,pool})
+  }
   if(!c.range)scene.add(frames.bake())
   let prev=0
   function smash(mesh:T.Mesh){
     props.splice(props.indexOf(mesh),1);mesh.visible=false
+    const lamp=lamps.find(l=>l.prop===mesh)
+    if(lamp){lamp.light.intensity=0;lamp.pool.visible=false}
   }
-  return {...base,props,smash,update(t:number){
+  const lit=(p:T.Vector3)=>lamps.some(({pool})=>pool.visible&&Math.hypot(p.x-pool.position.x,p.z-pool.position.z)<(long?17:12))
+  return {...base,props,smash,lit,update(t:number){
     base.update(t)
     const dt=Math.min(.1,t-prev);prev=t
-    if(rain)sun.intensity=t%17>16.78?6:power
+    if(rain)sun.intensity=t%storm>storm-.22?6:power
     if(count){
       for(let i=0;i<particles.length;i+=stride){
         particles[i+1]=(particles[i+1]+34-dt*(rain?24:2.6))%34

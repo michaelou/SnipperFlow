@@ -1,7 +1,7 @@
 import * as T from 'three'
 import {scare,leaves,type Scare,type Injury} from './content'
 import type {Actor} from './actors'
-import type {Ground} from './ground'
+import type {Ground,Spot} from './ground'
 import type {Vec} from './ballistics'
 
 const rand=(a:number,b:number)=>a+Math.random()*(b-a)
@@ -15,15 +15,19 @@ export class Crowd{
   private time=0
   private turn=0
   private found=new Set<string>()
-  constructor(private ground:Ground,private actors:Actor[],private difficulty:number,private quiet:boolean,private noise:number,
-    private origin:T.Vector3,private events:{escaped:(a:Actor)=>void,expired:(a:Actor)=>void,calling:(a:Actor)=>void,drip:(a:Actor)=>void}){}
+  private tasks=new Map<Actor,()=>void>()
+  // How far sound and sight carry right now, set by the weather and the lamps.
+  hearing=()=>1
+  sight=(_:T.Vector3)=>1
+  constructor(private ground:Ground,private actors:Actor[],private difficulty:number,private alert:boolean,private noise:number,
+    private origin:T.Vector3,readonly events:{escaped:(a:Actor)=>void,expired:(a:Actor)=>void,calling:(a:Actor)=>void,drip:(a:Actor)=>void}){}
   // A new wave starts calm, against people with steadier or weaker nerves.
   reset(difficulty:number){
     this.difficulty=difficulty;this.inbox=[];this.found.clear();this.alarm=false
   }
   get waiting(){return this.actors.some(a=>a.alive&&a.value>0&&a.bleed>0)}
   private tell(who:Actor,kind:Scare,distance:number,delay=0){
-    const force=scare(kind,distance,this.difficulty,this.quiet?Math.max(0,this.noise-1):this.noise)
+    const force=scare(kind,distance,this.difficulty,this.noise*(kind==='shot'?this.hearing():1))
     if(force>0&&who.alive)this.inbox.push({who,force,at:this.time+delay+rand(.22,.6)})
   }
   // The report travels at the speed of sound. The round itself arrives first.
@@ -47,6 +51,18 @@ export class Crowd{
       this.tell(a,'near',miss)
     }
   }
+  // Something crashed or blew up here.
+  startle(at:T.Vector3,reach=1){
+    for(const a of this.actors)this.tell(a,'near',a.body.position.distanceTo(at)/reach)
+  }
+  // Walk somewhere on business, stay a while, then carry on or go home.
+  send(a:Actor,to:Spot|((x:number,z:number,index:number)=>boolean),stay:number,face?:T.Vector3,done?:()=>void){
+    const path=this.ground.route(a.body.position,typeof to==='function'?to:(x,z)=>Math.hypot(x-to.x,z-to.z)<.5)
+    if(!path)return false
+    a.go('errand',path);a.stay=stay;a.face=face
+    if(done)this.tasks.set(a,done);else this.tasks.delete(a)
+    return true
+  }
   fell(body:Actor){
     for(const a of this.actors)if(a!==body&&a.alive)this.look(a,body,22)
   }
@@ -57,7 +73,7 @@ export class Crowd{
   }
   private look(a:Actor,body:Actor,range:number){
     const key=a.id+':'+body.id,far=a.body.position.distanceTo(body.body.position)
-    if(far>range||this.found.has(key)||!this.ground.sees(a.body.position,body.body.position))return
+    if(far>range*this.sight(body.body.position)||this.found.has(key)||!this.ground.sees(a.body.position,body.body.position))return
     this.found.add(key)
     this.tell(a,'body',far)
   }
@@ -69,7 +85,7 @@ export class Crowd{
     a.plan='hide';a.timer=rand(5,8)
   }
   private leave(a:Actor){
-    const path=this.ground.route(a.body.position,this.ground.exit)
+    const {exit}=a,path=this.ground.route(a.body.position,exit?(x,z)=>Math.hypot(x-exit.x,z-exit.z)<.8:this.ground.exit)
     if(path)a.go('leave',path);else this.home(a)
   }
   private home(a:Actor){
@@ -82,9 +98,10 @@ export class Crowd{
   private panic(a:Actor){
     a.fear=1;a.panics++
     for(const o of this.actors)if(o!==a&&o.alive)this.tell(o,'shout',o.body.position.distanceTo(a.body.position),.3)
-    if(this.quiet&&a.value>0&&!a.wounded){
+    if(this.alert&&a.value>0&&!a.wounded){
       a.plan='call';a.timer=report;this.events.calling(a)
-    }else this.hide(a)
+    }else if(a.exit&&!a.wounded)this.leave(a)
+    else this.hide(a)
   }
   update(dt:number){
     this.time+=dt
@@ -104,12 +121,17 @@ export class Crowd{
         if(a.bleed<=0){this.events.expired(a);continue}
       }
       a.timer-=dt
-      const calm=a.plan==='patrol'||a.plan==='freeze'||a.plan==='return'
+      const calm=a.plan==='patrol'||a.plan==='freeze'||a.plan==='return'||a.plan==='errand'
       if(calm){
         a.fear=Math.max(0,a.fear-.05*dt)
         if(a.fear>=1)this.panic(a)
         else if(a.plan!=='freeze'&&a.fear>.25&&a.fear>a.noticed+.12){a.plan='freeze';a.timer=rand(2.5,5);a.noticed=a.fear}
         else if(a.plan==='freeze'&&a.timer<=0)this.home(a)
+        else if(a.plan==='errand'&&!a.path.length&&(a.stay-=dt)<=0){
+          const next=this.tasks.get(a)
+          this.tasks.delete(a)
+          if(next)next();else this.home(a)
+        }
         a.noticed=Math.min(a.noticed,a.fear)
       }else if(a.plan==='call'){
         if(a.timer<=0){this.alarm=true;this.hide(a)}
@@ -120,7 +142,7 @@ export class Crowd{
         if(a.fear>1.3){a.timer=Math.max(a.timer,rand(3,5));a.fear=1}
         if(a.timer<=0){
           if(a.wounded&&a.wounded.region!=='arm')a.timer=5
-          else if(leaves(this.difficulty,a.panics,a.value))this.leave(a)
+          else if(a.exit||a.wary||leaves(this.difficulty,a.panics,a.value))this.leave(a)
           else this.home(a)
         }
       }else if(a.plan==='leave'&&!a.path.length){
