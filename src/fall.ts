@@ -16,7 +16,7 @@ export class Fall {
   private side=new V()
   private base=new Q()
   private gearVelocity=new V()
-  constructor(body:T.Object3D,point:T.Vector3,dir:T.Vector3,velocity:number,private drop:T.Object3D,private obstacles:T.Box3[]){
+  constructor(body:T.Object3D,point:T.Vector3,dir:T.Vector3,velocity:T.Vector3,private drop:T.Object3D,private obstacles:T.Box3[]){
     body.updateMatrixWorld(true)
     const joint=(name:string)=>{
       let j=this.nodes.get(name)
@@ -26,7 +26,7 @@ export class Fall {
         const radius=/hips|spine|chest/.test(name)?.16:/head|neck/.test(name)?.12:/toe|hand/.test(name)?.05:.085
         const power=.5+Math.max(0,1-pos.distanceTo(point))*2.2
         const impulse=dir.clone().multiplyScalar(power*Math.min(1,pos.y*1.25))
-        impulse.x+=velocity*.7+(name.endsWith('L')?.15:-.15)
+        impulse.addScaledVector(velocity,.7);impulse.x+=(name.endsWith('L')?.15:-.15)
         impulse.y-=.16
         j={bone,pos,prev:pos.clone().addScaledVector(impulse,-step),radius,rotation:bone.getWorldQuaternion(new Q())}
         this.nodes.set(name,j)
@@ -61,7 +61,7 @@ export class Fall {
     this.side.subVectors(joint('thigh_L').pos,joint('thigh_R').pos).normalize()
     this.base.copy(joint('hips').rotation)
     this.gearVelocity.copy(dir).multiplyScalar(1.35)
-    this.gearVelocity.x+=velocity+(Math.random()>.5?1:-1)
+    this.gearVelocity.add(velocity);this.gearVelocity.x+=(Math.random()>.5?1:-1)
     this.gearVelocity.y=1
   }
   private integrate(){

@@ -134,6 +134,10 @@ export class Gore{
     wounds[1].set(wound.exit.x,wound.exit.y,wound.exit.z,.02)
     this.bleeding.push({wounds,age:0,body,pool})
   }
+  // Someone who bled out leaves a pool without reopening the wound.
+  settle(body:T.Object3D){
+    if(this.level)this.bleeding.push({wounds:[new T.Vector4(0,1.2),new T.Vector4(0,1.2)],age:0,body,pool:true})
+  }
   private land(p:T.Vector3,v:T.Vector3,size:number){
     const mesh=this.stains[this.stain%4],i=(this.stain++>>2)%110,speed=Math.hypot(v.x,v.z)
     const w=size*rand(16,34)+.014

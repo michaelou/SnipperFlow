@@ -14,6 +14,10 @@ Progress lives in the current browser's local storage. The offline file and webs
 
 **Free Hunt** starts an untimed round. Choose six of ten marks. Orange helmets identify civilians. A civilian hit deducts $2,000 from the round, with the final payout floored at zero. Streaks, moving marks, distance, higher difficulties and perfect accuracy increase earnings. Pause and abandon to discard the current round.
 
+**People react.** The shot, a near miss, a falling body and a neighbour's shout all frighten people. Suspicious marks stop and look for you. Panicked marks run for real cover, wait, then come back or leave the area for good. Recruit marks always return. On Regular and Professional they escape after a second panic, and the two biggest bounties escape after the first. From Expert up, everyone who panics leaves. Civilians flee too, and never count as escapes. Pace your shots and pick isolated marks first.
+
+**Where you hit matters.** Head, neck and vital organ hits kill. Headshots pay 50% extra and heart shots 30%. Other hits wound: leg and gut wounds slow a mark down and leave a blood trail. Any second hit kills. A mark who bleeds out counts towards the goal for half the bounty. The AWM and Intervention kill with any torso hit, and the M82 kills with any hit.
+
 **Campaign** has five contracts per location. Finish a contract to open the next one in that location. First clears earn a cash and XP bonus. Earn one star for completion, another for protecting civilians, and another for perfect accuracy.
 
 | Location | Level | Campaign difficulty |
@@ -25,7 +29,7 @@ Progress lives in the current browser's local storage. The offline file and webs
 | Neon District | 15 | Elite |
 | Private Island | 20 | Elite |
 
-**Contracts** lets you choose a location, difficulty, weather and mode. Bounty Hunter tracks your payout. Most Wanted names a specific person. Against the Clock has a deadline and 25% completion bonus. Silent Contract ends on the first miss or civilian hit. Perfect Shot gives one round per required mark. Endless replenishes waves and ammunition. Pause and choose **Bank hunt** to collect earnings. The daily contract changes at midnight UTC and pays its bonus once per day, even on a location you have yet to unlock.
+**Contracts** lets you choose a location, difficulty, weather and mode. Bounty Hunter tracks your payout. Most Wanted names a specific person. Against the Clock has a deadline and 25% completion bonus. Silent Contract uses quiet subsonic rounds. A mark who panics stops to raise the alarm, and you have 4.5 seconds to prevent it. A raised alarm or a civilian hit ends the contract. Perfect Shot gives one round per required mark. Endless sends waves that get harder each time, with 15 more rounds per wave (10 on Elite). Pause and choose **Bank hunt** to collect everything. Three escapes or an empty rifle end the hunt and halve the payout. The daily contract changes at midnight UTC and pays its bonus once per day, even on a location you have yet to unlock.
 
 **Armory** offers eight rifles. Drag the preview to rotate it. Test any rifle on the ten-plate practice range without purchasing it. Practice has unlimited reserves and no career payout. The 34 upgrade tiers are shared between rifles. Use **Loadouts** to switch tiers, finishes, and three saved presets.
 

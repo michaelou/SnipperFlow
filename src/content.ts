@@ -23,16 +23,18 @@ export const files=[
 export const aliases=['Latch','Lynx','Rook','Atlas','Relay','Mint','Copper','Ghost','Ledger','Crown']
 export const ranks=['Recruit','Marksman','Sharpshooter','Specialist','Veteran','Elite','Master','Legend']
 export const rankFor=(level:number)=>ranks[[1,5,10,15,20,30,40,50].filter(x=>level>=x).length-1]
+// Name, price, precision, speed, stability, magazine, color and stopping power.
 export const rifles=[
-  ['M24',0,70,45,65,5,0x676649],
-  ['Scout',8000,68,75,72,6,0x556875],
-  ['SVD',18000,75,85,60,10,0x874329],
-  ['M40',30000,82,55,78,6,0xa48b66],
-  ['AWM',50000,90,50,85,5,0x536242],
-  ['SR-25',75000,86,88,75,12,0x43494b],
-  ['M82',120000,92,60,65,10,0x988774],
-  ['Intervention',200000,98,65,95,7,0x635653]
+  ['M24',0,70,45,65,5,0x676649,1],
+  ['Scout',8000,68,75,72,6,0x556875,1],
+  ['SVD',18000,78,85,67,10,0x874329,1],
+  ['M40',30000,82,55,78,6,0xa48b66,1],
+  ['AWM',50000,90,50,85,5,0x536242,2],
+  ['SR-25',75000,86,88,75,12,0x43494b,1],
+  ['M82',120000,92,60,65,10,0x988774,3],
+  ['Intervention',200000,98,65,95,7,0x635653,2]
 ] as const
+export const stopping=['','Head, neck or vital organ','Head, neck or any torso hit','Any hit']
 export const finishes=['Factory','Carbon','Sand','Arctic','Jungle','Ember']
 export const paints=[0,0x292c31,0xc0a270,0xc2c9ca,0x456349,0xa63729]
 export const visions=['Standard','Night vision','Thermal']
@@ -50,9 +52,9 @@ export const upgrades=[
 ] as const
 export type Kit={gun:number,tiers:number[]}
 export function equipment(kit:Kit){
-  const [name,,accuracy,rate,stability,mag,color]=rifles[kit.gun]
+  const [name,,accuracy,rate,stability,mag,color,power]=rifles[kit.gun]
   const n=(i:number)=>Number(upgrades[i][2][kit.tiers[i]])
-  return {name,accuracy:accuracy+n(4),rate,stability,capacity:mag+n(2),reload:1.3*(1-n(3)/100)*(1.12-rate/375),
+  return {name,power,accuracy:accuracy+n(4),rate,stability,capacity:mag+n(2),reload:1.3*(1-n(3)/100)*(1.12-rate/375),
     sway:(1-n(1)/100)*(1-n(5)/100)*(135-stability)/70,cycle:.62*(45/rate),
     zoom:n(0),dwell:n(6)/1000,breath:n(7),color:paints[kit.tiers[9]]||color,
     vision:kit.tiers[8],bipod:kit.tiers[5],gun:kit.gun}
@@ -89,25 +91,58 @@ export function objective(c:Contract){
   if(c.security)return 'Find the guard, lookout and enforcer'
   if(c.mode===1)return 'Collect $'+c.goal.toLocaleString('en-US')+' in bounties'
   if(c.mode===2)return 'Find '+identities[c.wanted!]+' • '+classes[c.wanted!]
-  if(c.mode===4)return 'Clear '+c.goal+' marks • No misses or civilian hits'
+  if(c.mode===4)return 'Clear '+c.goal+' marks before anyone raises the alarm'
   if(c.mode===5)return 'Clear '+c.goal+' marks with '+c.goal+' rounds'
-  if(c.mode===6)return 'New waves every 10 marks • Bank from pause'
+  if(c.mode===6)return 'Survive the waves • '+limit+' escapes end the hunt • Bank from pause'
   return 'Choose '+c.goal+' marks'+(c.seconds?' in '+c.seconds+' seconds':'')
 }
 export type Result={kills:number,shots:number,civilians:number,score:number,time:number,streak:number,
-  ids:number[],moving:number,far:number,broken:number,reason:string,won:boolean}
+  ids:number[],moving:number,far:number,broken:number,reason:string,won:boolean,
+  escaped:number[],headshots:number,wave:number,alarm:boolean}
 export function progress(c:Contract,r:Result){
   if(c.mode===1)return r.score
   if(c.security)return r.ids.filter(id=>id<3).length
   if(c.mode===2)return Number(r.ids.includes(c.wanted!))
   return r.kills
 }
+// Endless ends once this many marks get away.
+export const limit=3
 export function evaluate(c:Contract,r:Result,remaining:number){
-  if(c.mode===4&&r.shots>r.kills)return 'Alert raised'
+  if(c.mode===4&&r.alarm)return 'Alarm raised'
+  if(c.mode===4&&r.civilians)return 'Civilian hit'
   if(c.seconds&&r.time>=c.seconds&&progress(c,r)<c.goal)return 'Time expired'
   if(c.mode!==6&&progress(c,r)>=c.goal)return 'Mission complete'
-  if(remaining<=0&&!c.range&&c.mode!==6)return 'Out of ammo'
-  if(c.mode!==6&&r.kills===10&&!c.range)return 'Objective missed'
-  return ''
+  if(c.range)return ''
+  if(c.mode===6)return r.escaped.length>=limit?'Too many escaped':remaining<=0?'Out of ammo':''
+  if(c.mode===2&&r.escaped.includes(c.wanted!)||c.security&&r.escaped.some(id=>id<3))return 'Mark escaped'
+  const left=bounties.length-r.kills-r.escaped.length
+  if(c.mode!==1&&!c.security&&c.mode!==2&&r.kills+left<c.goal)return 'Too many escaped'
+  if(remaining<=0)return 'Out of ammo'
+  return left<=0?'Objective missed':''
 }
 export const stars=(r:Result)=>Number(r.won)*(1+Number(!r.civilians)+Number(r.shots===r.kills))
+
+// What a hit does. The path through the body decides, then the rifle's power.
+export type Region='head'|'neck'|'torso'|'arm'|'leg'
+export type Injury={region:Region,lethal:boolean,title:string,bonus:number,bleed:number,pace:number}
+const vital=['Brain','Heart','Artery','Windpipe','Lung','Liver','Kidney','Spleen','Spine']
+export function injury(region:Region,hits:string[],power:number,wounded=false):Injury{
+  const deep=region==='head'||region==='neck'||region==='torso'&&(power>1||hits.some(h=>vital.includes(h)))
+  const lethal=deep||power>2||wounded
+  const heart=region==='torso'&&hits.includes('Heart')
+  const title=region==='head'?'Headshot':region==='neck'?'Neck shot':heart?'Heart shot':region==='torso'?'Body shot':region==='arm'?'Arm hit':'Leg hit'
+  return {region,lethal,title,bonus:region==='head'?.5:heart?.3:0,
+    // Seconds until an untreated wound is fatal, and how fast the mark can still move.
+    bleed:region==='torso'?14:region==='leg'?32:0,pace:region==='torso'?.75:region==='leg'?.6:2.5}
+}
+
+// How strongly people react, from Recruit to Elite. Fear above 1 is panic, above .25 is suspicion.
+const nerves=[.75,.85,1,1.1,1.25]
+export type Scare='shot'|'near'|'body'|'shout'
+export function scare(kind:Scare,distance:number,difficulty:number,quiet=false){
+  const force=kind==='shot'?(quiet?0:.3):kind==='near'?1.5*Math.max(0,1-distance/7):
+    kind==='body'?(distance<22?.8:0):distance<14?.45:0
+  return force*nerves[difficulty]
+}
+// Recruit marks always come back. Harder marks leave the area once they have been scared badly.
+export const leaves=(difficulty:number,panics:number,value:number)=>difficulty>0&&(difficulty>2||panics>1||value>=3000)
