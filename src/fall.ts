@@ -96,7 +96,10 @@ export class Fall {
       item.position.addScaledVector(this.gearVelocity,step)
       item.rotateX(5*step);item.rotateY(3*step)
       if(item.position.y<=.1){
-        item.position.y=.1;item.rotation.set(Math.PI/2,item.rotation.y,.75)
+        item.position.y=.1
+        // Rifles and cases settle on their side, handhelds on their back.
+        if(item.userData.flat)item.rotation.set(0,item.rotation.y,Math.PI/2)
+        else item.rotation.set(Math.PI/2,item.rotation.y,.75)
         this.gearVelocity.multiplyScalar(.23);this.gearVelocity.y*=-1
         if(this.gearVelocity.y<.3)this.gearVelocity.y=0
       }

@@ -44,7 +44,9 @@ Progress lives in the current browser's local storage. The offline file and webs
 | Esc | Exit scope first, then press again to pause |
 | P | Pause from either view and access settings |
 
-Hold the reticle over a person to scan for name, role, range and movement. Expert removes automatic markers. Elite also disables Tab assistance and limits ammunition. **Settings** includes slow-motion frequency, duration, camera angle, shake, graphics, scope sensitivity, audio and marker preferences. The timer stops during cinematics. Replays never award a second payout.
+Hold the reticle over a person to scan for name, role, range and movement. Expert removes automatic markers. Elite also disables Tab assistance and limits ammunition. The kill cam follows the bullet into the body, slows down for an X-ray of the bones and organs it hits, then cuts back to the fall. A caption names the injury. By default it plays for headshots and for marks worth $1,500 or more. **Settings → Slow motion** can play it for every mark, and **Settings → Kill effects** selects Blood and X-ray, Blood, or No blood. Civilians never trigger it.
+
+**Settings** includes slow-motion frequency, duration, camera angle, shake, graphics, scope sensitivity, audio and marker preferences. The timer stops during cinematics. Replays never award a second payout.
 
 ## Development
 
@@ -55,4 +57,4 @@ Use Node.js and npm. The Windows build was tested with Node 26 and Chrome.
 - `npm run build` checks types, builds the site into `dist/`, and writes the portable `SniperFlow.html` at the project root.
 - `npm test` checks all 30 campaign objectives and exercises the portable file in a temporary browser profile with Playwright and installed Chrome. Set `CHROME_CHANNEL=msedge` to test with Edge.
 
-The main menu, panoramas and dossier portraits use the artwork described in [ART.md](ART.md). The dock, actors, vehicles, bullet, moving camera, scope, and hit detection are rendered and simulated locally. [Tevy's Casual Walker](https://tevy.dev/models/casual-walker) supplies the [CC0](https://creativecommons.org/publicdomain/zero/1.0/) rig, mesh, textures, and animation clips. The local GLB uses JPEG textures and Meshopt geometry. Role colors and equipment are applied at runtime. The game combines synthesized Web Audio effects with harbor ambience and fictional dispatch announcements generated with OpenAI Sound.
+The main menu, panoramas and dossier portraits use the artwork described in [ART.md](ART.md). The dock, actors, vehicles, bullet, moving camera, scope, and hit detection are rendered and simulated locally. [Tevy's Casual Walker](https://tevy.dev/models/casual-walker) supplies the [CC0](https://creativecommons.org/publicdomain/zero/1.0/) rig, mesh, textures, and animation clips. The local GLB uses JPEG textures and Meshopt geometry. Clothing, headgear, vests, rifles, wounds and the anatomical skeleton and organs are generated at runtime, and each mark wears the face from their dossier portrait. The game combines synthesized Web Audio effects with harbor ambience and fictional dispatch announcements generated with OpenAI Sound.

@@ -82,12 +82,13 @@ refresh()
 function settings(back=()=>dialog.close(),inGame=false){
   panel('Settings','Preferences',`
     <label class="row">Slow motion<select id="camera">
-    <option value="all">Every hit</option><option value="valuable">High value only</option><option value="off">Off</option></select></label>
-    <p>High value triggers the bullet camera on bounties worth $1,500 or more. Press Space to skip.</p>
+    <option value="all">Every hit</option><option value="valuable">Highlights</option><option value="off">Off</option></select></label>
+    <p>Highlights follow headshots and bounties worth $1,500 or more. Press Space to skip.</p>
     <div class="wide split"><div>
     ${options('duration','Duration',['Short','Normal','Extended'],c.duration)}
     ${options('angle','Camera angle',['Auto','Tracking','Side','Overhead','Impact'],c.angle)}
     ${options('shake','Camera shake',['Off','Low','High'],c.shake)}
+    ${options('gore','Kill effects',['No blood','Blood','Blood and X-ray'],c.gore)}
     ${options('quality','Graphics',['Low','Medium','High','Ultra'],c.quality)}
     </div><div>
     <label class="row">Scope sensitivity<input type="range" min="25" max="200" value="${c.sensitivity}" id="sensitivity"></label>
@@ -110,7 +111,7 @@ function settings(back=()=>dialog.close(),inGame=false){
       save()
     }
   }
-  for(const key of ['duration','angle','shake','quality'] as const)$(key).onchange=()=>{c[key]=value(key);save()}
+  for(const key of ['duration','angle','shake','quality','gore'] as const)$(key).onchange=()=>{c[key]=value(key);save()}
   $('done').onclick=back
   if(inGame)return
   $('transfer').textContent=storageIssue||'Saves stay in this browser. Export before moving to another browser or website.'

@@ -13,7 +13,7 @@ function fresh(){
     version:3,xp:0,gun:0,owned:[0],tiers:zeros(10),purchased:zeros(10),slots:[null,null,null] as (Kit|null)[],
     daily:'',ratings:zeros(30),records:zeros(30),mapBest:zeros(6),modes:zeros(7),mastery:zeros(8),
     perfect:0,moving:0,far:0,streak:0,broken:0,dailies:0,rangeBest:0,expert:0,
-    map:0,difficulty:1,climate:1,mode:0,angle:0,duration:1,shake:1,quality:2
+    map:0,difficulty:1,climate:1,mode:0,angle:0,duration:1,shake:1,quality:2,gore:2
   }
 }
 type Profile=ReturnType<typeof fresh>
@@ -24,7 +24,7 @@ export function decode(input:unknown):Profile{
   const src=input as Record<string,unknown>,p=fresh()
   if(src.version!==3&&(!Array.isArray(src.gear)||src.version!==undefined))return fail()
   for(const key of ['cash','total','kills','shots','missions','wins','civilians','best'])if(!bounded(src[key]))return fail()
-  const limits:Record<string,number>={volume:100,sensitivity:200,gun:7,map:5,difficulty:4,climate:5,mode:6,angle:4,duration:2,shake:2,quality:3}
+  const limits:Record<string,number>={volume:100,sensitivity:200,gun:7,map:5,difficulty:4,climate:5,mode:6,angle:4,duration:2,shake:2,quality:3,gore:2}
   for(const key of Object.keys(p) as (keyof Profile)[]){
     const value=src[key],base=p[key]
     if(value===undefined||key==='slots')continue
@@ -170,7 +170,7 @@ export function initSound(){
   void audio.resume()
   master.gain.value=career.muted?0:career.volume/100
 }
-export function sound(kind:'click'|'shot'|'hit'|'load'|'flight'|'lock'|'bolt'|'debris'|'scope',weapon=career.gun){
+export function sound(kind:'click'|'shot'|'hit'|'load'|'flight'|'lock'|'bolt'|'debris'|'scope'|'crack'|'splat'|'pulse',weapon=career.gun){
   if(!audio||career.muted)return
   function layer(start:number, duration:number, volume:number, hz:number, pitch=0){
     const src=pitch?audio.createOscillator():audio.createBufferSource()
@@ -213,6 +213,14 @@ export function sound(kind:'click'|'shot'|'hit'|'load'|'flight'|'lock'|'bolt'|'d
   }else if(kind==='hit'){
     layer(0,.27,.68,1400)
     layer(.06,.3,.22,2000,1100)
+  }else if(kind==='crack'){
+    for(let i=0;i<6;i++)layer(i*.021+Math.random()*.02,.07,.5-.05*i,2600+Math.random()*4200)
+    layer(0,.34,.5,700,210)
+  }else if(kind==='splat'){
+    layer(0,.12,.75,900);layer(.03,.42,.42,460)
+    for(let i=0;i<7;i++)layer(.07+Math.random()*.4,.07,.14,900+Math.random()*1500)
+  }else if(kind==='pulse'){
+    layer(0,.26,.95,130,64);layer(.21,.34,.7,110,52);layer(0,1.5,.2,240)
   }else if(kind==='flight'){
     layer(.17,1.8,.41,600)
     layer(.27,1.5,.1,550,275)
