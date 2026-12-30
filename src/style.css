@@ -77,6 +77,9 @@ input{accent-color:var(--accent);cursor:pointer}
 #hud>div,#toast,#skip{position:absolute;left:3.3vw;top:4.5vh}
 #objective small,#timer{display:block}
 #timer{margin-top:.5em}
+#note{display:block;margin-top:.45em;color:var(--accent);font-size:.62em}
+#note:empty,#clues:empty{display:none}
+#clues{list-style:none;margin:.9em 0 0;padding:.6em .8em;border-left:3px solid #5fd4ff;background:#0b1014c7;font:500 clamp(11px,1.05vw,16px)/1.65 var(--mono);letter-spacing:.02em;max-width:22vw}
 #hud #payout,#hud #ammo,#skip{right:3.3vw;left:auto;text-align:right}
 #hud #ammo,#hud #guide,#skip{bottom:4.5vh;top:auto}
 #ammo strong{font-size:1.6em}

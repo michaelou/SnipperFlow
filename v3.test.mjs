@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import {chromium} from 'playwright-core'
 import {pathToFileURL} from 'node:url'
 import {readFileSync} from 'node:fs'
-import {campaign,evaluate,progress,stars,bounties,upgrades,equipment,quick,rifles,injury,scare,leaves,limit} from './src/content.ts'
+import {campaign,evaluate,progress,stars,bounties,upgrades,equipment,quick,rifles,scripted,injury,scare,leaves,limit} from './src/content.ts'
 
 assert.equal(campaign.length,30)
 assert.equal(upgrades.reduce((sum,u)=>sum+u[2].length-1,0),34)
@@ -17,7 +17,12 @@ for(const m of campaign){
   }
   // Lose the contract as soon as escapes put the goal out of reach.
   if(m.mode===2)assert.equal(evaluate(m,{...r,escaped:[m.wanted]},5),'Mark escaped')
-  else if(m.mode!==1&&!m.security){
+  else if(m.mode>=scripted){
+    // A script decides the marks, so a crowd of bystanders proves nothing.
+    assert.equal(progress(m,{...r,ids:[0,1,2],kills:3}),0)
+    assert.equal(evaluate(m,{...r,lost:true},5),'Target escaped')
+    r.targets=m.goal
+  }else if(m.mode!==1&&!m.security){
     const spare=[...Array(10-m.goal).keys()]
     assert.equal(evaluate(m,{...r,escaped:spare},5),'')
     assert.equal(evaluate(m,{...r,escaped:[...spare,9]},5),'Too many escaped')
@@ -27,6 +32,7 @@ for(const m of campaign){
   for(let id=0;id<10&&progress(m,r)<m.goal;id++){
     r.ids.push(id);r.score+=bounties[id]*(id>=4?2:id>=2?1.5:1);r.kills++;r.shots++
   }
+  if(m.mode>=scripted)r.kills=r.shots=m.goal
   assert.equal(evaluate(m,r,0),'Mission complete')
   assert.equal(stars({...r,won:true}),3)
 }

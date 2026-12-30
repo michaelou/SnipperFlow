@@ -45,7 +45,7 @@ const softShadow=(()=>{
 })()
 const X=new V(1,0,0)
 // What a person is doing. Everyone starts on patrol.
-export type Plan='patrol'|'freeze'|'call'|'run'|'hide'|'leave'|'return'
+export type Plan='patrol'|'errand'|'freeze'|'call'|'run'|'hide'|'leave'|'return'
 type Leg={thigh:T.Object3D,calf:T.Object3D,foot:T.Object3D,side:string}
 type Arm={upper:T.Object3D,fore:T.Object3D,hand:T.Object3D,fingers:{bone:T.Object3D,rest:T.Quaternion}[],side:number}
 export class Actor{
@@ -76,6 +76,13 @@ export class Actor{
   drip=0
   stagger=0
   gone=false
+  // Scripted contracts: time left at a stop, who to face, a private way out,
+  // whether a scare makes them quit the area, and the player's own mark.
+  stay=0
+  face?:T.Vector3
+  exit?:T.Vector3
+  wary=false
+  tagged=false
   private pace=1.08
   private gear:T.Object3D
   private home:{parent:T.Object3D,position:T.Vector3,rotation:T.Quaternion}
@@ -159,7 +166,8 @@ export class Actor{
   }
   reset(lane:number[]){
     this.lane=lane;this.phase=Math.random()*6.28
-    this.alive=true;this.fall=undefined;this.gone=false
+    this.alive=true;this.fall=undefined;this.gone=this.wary=this.tagged=false
+    this.exit=this.face=undefined
     this.plan='patrol';this.path=[];this.wounded=undefined
     this.beat=this.fear=this.noticed=this.panics=this.timer=this.bleed=this.drip=this.stagger=this.crouch=this.lean=0
     this.home.parent.add(this.gear)
@@ -182,7 +190,7 @@ export class Actor{
     return new V(x+r*T.MathUtils.clamp(this.pace*Math.sin(this.phase+this.beat*this.speed/(r*1.32)),-1,1),0,-z)
   }
   get status(){
-    return this.wounded?'Wounded':({patrol:this.moving?'Moving':'Stationary',freeze:'Suspicious',call:'Raising alarm',
+    return this.wounded?'Wounded':({patrol:this.moving?'Moving':'Stationary',errand:this.moving?'Moving':'Stationary',freeze:'Suspicious',call:'Raising alarm',
       run:'Fleeing',hide:'Hiding',leave:'Escaping',return:'Moving'})[this.plan]
   }
   go(plan:Plan,path:T.Vector3[]){
@@ -200,8 +208,8 @@ export class Actor{
   }
   get drift(){return this.velocity}
   private walk(dt:number){
-    const p=this.body.position,run=this.plan!=='return'
-    let left=(this.wounded?this.wounded.pace:run?3+this.id%3*.25:1.25)*dt
+    const p=this.body.position,run=this.plan==='run'||this.plan==='leave'
+    let left=(this.wounded?this.wounded.pace:run?3+this.id%3*.25:this.plan==='errand'?1.55:1.25)*dt
     if(this.stagger>0)left=0
     const before=p.clone()
     while(left>0&&this.path.length){
@@ -223,9 +231,10 @@ export class Actor{
       p.copy(this.post)
       this.velocity.set(Math.abs(this.pace*Math.sin(angle))>=1?0:Math.cos(angle)*this.speed*.82,0,0)
       facing=this.speed?Math.atan(Math.cos(angle)*8):Math.sin(this.phase+time*.6)*.6
-    }else if(run||this.plan==='return'){
+    }else if(run||this.plan==='return'||this.plan==='errand'){
       this.walk(dt)
       if(this.velocity.lengthSq()>.01)facing=Math.atan2(this.velocity.x,this.velocity.z)
+      else if(this.face)facing=Math.atan2(this.face.x-p.x,this.face.z-p.z)
     }else{
       this.velocity.set(0,0,0)
       // Search for the source of the sound, or keep low and look back.
@@ -243,7 +252,7 @@ export class Actor{
     this.actions[2].weight=walking
     this.actions[2].timeScale=fast?1.85:Math.max(this.wounded?.75:.4,speed/1.21)
     this.mixer.update(dt)
-    this.talk=this.plan==='patrol'&&!this.moving&&Math.sin(time*.9+this.phase)>.45?.13:0
+    this.talk=(this.plan==='patrol'||this.plan==='errand')&&!this.moving&&Math.sin(time*.9+this.phase)>.45?.13:0
     this.head.rotateY(Math.sin(time*1.47+this.phase)*this.talk)
     this.head.rotateX(Math.sin(time*7)*this.talk*.26)
     const low=this.stagger>0?.5:this.plan==='hide'?1:this.plan==='call'?.45:this.plan==='freeze'?.22:this.wounded&&this.wounded.region!=='arm'?.3:0

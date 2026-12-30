@@ -285,7 +285,7 @@ export function harbor(scene:T.Scene){
   for(const x of [-3,-2,2.8])truck.part(x,.55,0,1.1,2.6,1.1,charcoal,pipe)(Math.PI/2)
   truck.bake(false);scene.add(truck)
   const life=activity(scene)
-  return {sky,yard,truck,obstacles,cover:[yard,truck,life.forklift],burst:life.burst,dust:life.dust,
+  return {sky,yard,truck,obstacles,cover:[yard,truck,life.forklift],traffic:[78,103],burst:life.burst,dust:life.dust,
     update(t:number){
       tide.value=t
       sea.offset.set(.021*t,.035*t)
