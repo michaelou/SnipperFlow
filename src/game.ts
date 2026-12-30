@@ -1,20 +1,29 @@
 import {clone} from 'three/addons/utils/SkeletonUtils.js'
 import {Fall} from './fall'
 import {type Contract,type Kit,equipment,objective,evaluate,progress,maps,visions} from './content'
-import {ambience} from './profile'
+import {Gore,Interior,autopsy,type Autopsy,type Wound} from './gore'
+import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js'
+import {ambience,cinema,radio,sound} from './audio'
 import * as T from 'three'
 import {Rifle} from './rifle'
-import type {GLTF} from 'three/addons/loaders/GLTFLoader.js'
 import {FlightLens} from './flight'
 import {world,dispose} from './world'
-import {cast,projectile,lanes,type Actor} from './actors'
+import {cast,projectile,lanes,type Actor,type People} from './actors'
 import {optics} from './optics'
-import {$,cash,pad,clock,career,sound,radio,type Result} from './profile'
+import {$,cash,pad,clock,career,type Result} from './profile'
 
 const V=T.Vector3, clamp=T.MathUtils.clamp
 const origin=new V(0,20,0)
 
-type Flight={mark:Actor,point:T.Vector3,dir:T.Vector3,side:T.Vector3,elapsed:number,hit:boolean,ghost?:T.Object3D,fall?:Fall}
+// The path is kept twice: in world space for cameras and particles, and in the
+// character's rest pose for clothing, bones and organs.
+type Path=Wound&{from:T.Vector3,to:T.Vector3,graze?:T.Vector3}
+type Flight={mark:Actor,point:T.Vector3,dir:T.Vector3,side:T.Vector3,elapsed:number,hit:boolean,path:Path,xray:boolean,
+  report?:Autopsy,staged?:boolean,exited?:boolean,front?:number,seat?:T.Vector3,ghost?:T.Object3D,fall?:Fall,beating?:boolean,landed?:boolean}
+const approach=1.94,dissection=3.1,aftermath=2.3,spin=42
+const pace=()=>[1.8,1,.62][career.duration]
+// Seconds for a sound at the mark to reach the shooter.
+const lag=(p:T.Vector3)=>origin.distanceTo(p)/343
 
 export class Game{
   private canvas=$('world') as HTMLCanvasElement
@@ -44,7 +53,19 @@ export class Game{
   private unlockedAt=-1000
   private bolt=false
   private bullet=projectile()
-  private lens=new FlightLens(this.bullet)
+  private lens:FlightLens
+  private gore:Gore
+  private interior?:Interior
+  private env:T.Texture
+  // A hot trail marks the wound channel, even where bone hides the round.
+  private trail=new T.Mesh(new T.CylinderGeometry(.0042,.0014,1,10,1,true).translate(0,-.5,0),
+    new T.MeshBasicMaterial({color:0xff7a3a,transparent:true,opacity:.5,blending:T.AdditiveBlending,depthTest:false,depthWrite:false}))
+  private swapped:{mesh:T.Mesh,material:T.Material|T.Material[]}[]=[]
+  // Gear fades to a thin shell so it never hides the wound.
+  private shell=new T.ShaderMaterial({transparent:true,depthWrite:false,blending:T.AdditiveBlending,
+    vertexShader:'varying vec3 n,v;void main(){vec4 p=modelViewMatrix*vec4(position,1.);n=normalMatrix*normal;v=-p.xyz;gl_Position=projectionMatrix*p;}',
+    fragmentShader:'varying vec3 n,v;void main(){float r=1.-abs(dot(normalize(n),normalize(v)));gl_FragColor=vec4(vec3(.32,.46,.58)*pow(r,2.6)*.42,1.);}'
+  })
   private ray=new T.Raycaster()
   private cursor=new T.Vector2()
   private aim=new T.Vector2()
@@ -70,8 +91,13 @@ export class Game{
   private result!:Result
 
   private get active(){return this.running&&!this.paused}
-  constructor(private onPause:()=>void,private onFinish:(r:Result)=>void,people:GLTF){
+  constructor(private onPause:()=>void,private onFinish:(r:Result)=>void,private people:People){
     this.actors=cast(this.scene,people)
+    const pmrem=new T.PMREMGenerator(this.renderer)
+    this.env=pmrem.fromScene(new RoomEnvironment(),.04).texture
+    pmrem.dispose()
+    this.lens=new FlightLens(this.bullet,this.env)
+    this.gore=new Gore(this.env)
 
     this.renderer.shadowMap.enabled=true
     this.renderer.shadowMap.type=T.PCFShadowMap
@@ -158,12 +184,16 @@ export class Game{
     this.vision=0;this.breath=this.spec.breath
     this.lastShot=undefined
     this.actors.forEach(a=>{a.reset(a.lane);a.body.removeFromParent();a.shadow.removeFromParent()})
+    this.gore.group.removeFromParent()
     dispose(this.scene);this.scene.clear();this.rifle?.dispose()
     this.renderer.shadowMap.enabled=career.quality>0
     this.renderer.shadowMap.needsUpdate=true
     this.port=world(this.scene,m,career.quality)
     this.rifle=new Rifle(this.port.sky,this.spec)
-    ambience(m.map,m.weather)
+    ambience(m.map,m.weather,this.spec.gun)
+    cinema.prepare(approach/pace(),spin/Math.PI/2)
+    this.scene.add(this.gore.group);this.gore.clear();this.gore.level=career.gore
+    this.prepare()
     for(const a of this.actors){
       this.scene.add(a.body,a.shadow)
       a.body.visible=a.shadow.visible=!m.range
@@ -181,6 +211,79 @@ export class Game{
     $('objective').querySelector('small')!.textContent=maps[m.map]+' • '+m.name
     this.notify(objective(m),5)
     this.resume()
+  }
+  // Build the anatomy and compile its shaders before the first shot needs them.
+  private prepare(){
+    this.lens.render(this.renderer,this.scene,this.camera,0)
+    if(career.gore<2||this.interior)return
+    this.interior=new Interior(this.people.anatomy(),this.env)
+    const mark=this.actors[0],still=new V()
+    const f={mark,path:{entry:still,exit:still,from:still,to:still},report:{fractures:[]}} as unknown as Flight
+    this.stage(f)
+    // Draw it once, unseen, so the geometry is on the graphics card as well.
+    const view=this.camera.clone(),at=mark.body.position
+    view.position.set(at.x,at.y+1.2,at.z+4);view.lookAt(at.x,at.y+1,at.z);view.updateMatrixWorld()
+    this.bullet.visible=true
+    this.lens.xray(this.renderer,this.scene,view,1)
+    this.bullet.visible=false
+    this.unstage(f)
+  }
+  private figure(f:Flight){
+    const body=f.ghost??f.mark.body
+    return {body,mesh:body.getObjectByName('casual-walker') as T.SkinnedMesh}
+  }
+  private stage(f:Flight){
+    const {body,mesh}=this.figure(f),m=mesh.material as T.Material,u=m.userData.uniforms
+    this.lens.closeup.add(body,this.gore.group,this.trail)
+    this.trail.renderOrder=5;this.trail.visible=false
+    m.transparent=true;m.depthWrite=false;m.needsUpdate=true
+    u.uXray.value=1
+    const middle=f.path.entry.clone().lerp(f.path.exit,.5)
+    u.uFocus.value.set(middle.x,middle.y,middle.z,.26)
+    body.traverse(o=>{
+      if(o instanceof T.Mesh&&!(o instanceof T.SkinnedMesh)){this.swapped.push({mesh:o,material:o.material});o.material=this.shell}
+    })
+    this.interior!.attach(mesh,f.path,f.report!)
+    f.staged=true
+  }
+  private unstage(f:Flight){
+    if(!f.staged)return
+    const {body,mesh}=this.figure(f),m=mesh.material as T.Material
+    this.interior!.detach();this.trail.removeFromParent()
+    for(const {mesh,material} of this.swapped)mesh.material=material
+    this.swapped=[]
+    m.transparent=false;m.depthWrite=true;m.needsUpdate=true
+    m.userData.uniforms.uXray.value=0
+    this.scene.add(body,this.gore.group)
+    this.bullet.scale.setScalar(1);this.bullet.children.at(-1)!.visible=true
+    f.staged=false
+  }
+  private trace(mark:Actor,point:T.Vector3,dir:T.Vector3):Path{
+    const hits=this.ray.intersectObject(mark.mesh,false),rest=mark.mesh.geometry.attributes.rest
+    const local=(h:T.Intersection)=>{
+      const out=new V(),v=new V(),{a,b,c}=h.face!,k=h.barycoord!
+      return out.addScaledVector(v.fromBufferAttribute(rest,a),k.x).addScaledVector(v.fromBufferAttribute(rest,b),k.y).addScaledVector(v.fromBufferAttribute(rest,c),k.z)
+    }
+    if(hits.length){
+      // An arm can cover the torso, and the two sit far apart in the rest pose.
+      // Follow the longest stretch whose length agrees in both spaces.
+      const marks=hits.map(h=>({at:h.distance,point:h.point,rest:local(h)}))
+      let best:Path|undefined,reach=.03
+      for(const a of marks)for(const b of marks){
+        const d=b.at-a.at,k=a.rest.distanceTo(b.rest)/d
+        if(d>reach&&d<.46&&k>.8&&k<1.25){reach=d;best={entry:a.rest,exit:b.rest,from:a.point.clone(),to:b.point.clone()}}
+      }
+      if(best){
+        if(best.from.distanceTo(hits[0].point)>.05)best.graze=marks[0].rest
+        return best
+      }
+    }
+    // The round clipped equipment. Carry it through the nearest joint instead.
+    const name=point.y-mark.body.position.y>1.55?'head':point.y-mark.body.position.y>.95?'chest':'thigh_R'
+    const bone=mark.body.getObjectByName(name)!
+    const inside=bone.worldToLocal(point.clone()).applyMatrix4(this.people.tailor.boneAt(name))
+    const heading=dir.clone().transformDirection(bone.matrixWorld.clone().invert()).transformDirection(this.people.tailor.boneAt(name))
+    return {entry:inside,exit:inside.clone().addScaledVector(heading,.22),from:point.clone(),to:point.clone().addScaledVector(dir,.22)}
   }
   private wave(){
     const positions=lanes.map(([x,z,r],i)=>{
@@ -218,7 +321,10 @@ export class Game{
     this.stop();this.onFinish(r)
   }
   stop(){
+    cinema.end()
+    if(this.flight)this.unstage(this.flight)
     this.removeGhost()
+    $('autopsy').hidden=true
     this.canvas.style.filter=''
     this.returnToReport=undefined
     radio(false)
@@ -233,7 +339,7 @@ export class Game{
   private pause(){
     if(!this.active)return
     if(this.returnToReport){this.endFlight();return}
-    radio(false)
+    radio(false);cinema.end()
     this.paused=true;this.steady=this.scan=false
     cancelAnimationFrame(this.frame)
     this.unlock()
@@ -308,7 +414,7 @@ export class Game{
     this.setRay()
     this.ammo--;this.result.shots++
     this.cooldown=this.spec.cycle;this.bolt=true
-    sound('shot',this.spec.gun)
+    sound('shot')
     let mark:Actor|undefined,hit:T.Intersection|undefined
     for(const a of this.actors){
       if(!a.alive)continue
@@ -332,25 +438,32 @@ export class Game{
     }
     this.clearIntel()
     const dir=this.ray.ray.direction.clone()
-    const shot={mark,dir,point:hit.point,side:dir.clone().cross(new V(0,1,0)).normalize(),elapsed:0,hit:false}
+    const path=this.trace(mark,hit.point,dir)
+    const shot:Flight={mark,dir,point:hit.point,side:dir.clone().cross(new V(0,1,0)).normalize(),elapsed:0,hit:false,path,xray:false}
     if(mark.value>0){
       this.lastShot={...shot,ghost:clone(mark.body)}
-      if(career.camera==='all'||career.camera==='valuable'&&mark.value>=1500){
-        this.flight=shot;sound('flight');this.notify('');return
+      if(career.camera==='all'||career.camera==='valuable'&&(mark.value>=1500||path.entry.y>1.54)){
+        this.flight=this.examine(shot);cinema.begin(approach/pace(),spin/Math.PI/2);this.notify('');return
       }
     }
-    this.impact(mark,hit.point,dir)
+    this.impact(shot)
+  }
+  private examine(f:Flight){
+    f.xray=career.gore===2&&!!this.interior
+    if(f.xray)f.report=autopsy(this.people.anatomy(),f.path)
+    return f
   }
   replay(done?:()=>void){
     const shot=this.lastShot
     if(!shot||this.flight)return
     this.clearIntel()
     const ghost=clone(shot.ghost!)
+    ;(ghost.getObjectByName('casual-walker') as T.SkinnedMesh).material=this.people.tailor.fabric(shot.mark.outfit)
     this.scene.add(ghost)
     shot.mark.body.visible=false
-    this.flight={...shot,ghost}
+    this.flight=this.examine({...shot,ghost})
     this.returnToReport=done
-    this.notify('');sound('flight')
+    this.notify('');cinema.begin(approach/pace(),spin/Math.PI/2,true)
     if(done){this.running=true;this.zoom=0;this.resume()}
   }
   private removeGhost(){
@@ -359,10 +472,26 @@ export class Game{
       this.flight.mark.body.visible=true
     }
   }
-  private impact(mark:Actor,point:T.Vector3,dir:T.Vector3){
+  // Entry and exit are separate moments when the X-ray slows time between them.
+  private wound(f:Flight,exit:boolean){
+    if(!career.gore){if(!exit)this.port.burst(f.point);return}
+    const {from,to}=f.path,head=f.path.entry.y>1.54
+    if(exit){
+      this.gore.spray(to,f.dir,head?5.6:4.4,head?190:130,.5)
+      if(this.flight)sound('splat',f.xray?.5:1)
+    }else{
+      this.gore.bleed((this.figure(f).mesh.material as T.Material).userData.uniforms,f.path,this.figure(f).body,!f.ghost)
+      if(f.path.graze)(this.figure(f).mesh.material as T.Material).userData.uniforms.uWound.value[2].set(...f.path.graze.toArray(),.05)
+      this.gore.spray(from,f.dir.clone().negate(),1.7,46,.7)
+    }
+  }
+  private impact(f:Flight){
+    const {mark,point,dir}=f
     mark.hit(point,dir,this.port.obstacles)
-    this.port.burst(point)
-    sound('hit')
+    this.wound(f,false)
+    if(!f.xray)this.wound(f,true)
+    // Without the camera, the slap of the hit has to travel back.
+    sound('hit',f.xray?.52:1,this.flight?0:lag(point),this.flight?1:.5)
     const r=this.result
     if(mark.value<0){
       this.streak=0;r.civilians++;r.score+=mark.value
@@ -380,9 +509,14 @@ export class Game{
     this.notify(mark.name+'  +'+cash(award)+(multiplier>1?'  •  '+multiplier+'× streak':''))
   }
   private endFlight(){
-    const replay=this.flight?.ghost
+    cinema.end()
+    const f=this.flight,replay=f?.ghost
+    if(f){
+      this.unstage(f)
+      if(!replay&&!f.hit){f.xray=false;this.impact(f)}
+    }
     this.removeGhost()
-    if(this.flight&&!replay&&!this.flight.hit)this.impact(this.flight.mark,this.flight.point,this.flight.dir)
+    $('autopsy').hidden=true
     this.bullet.visible=false
     this.flight=undefined
     if(!replay)this.cooldown=this.spec.cycle*.74
@@ -392,15 +526,22 @@ export class Game{
   }
   private chase(dt:number){
     const f=this.flight!
-    dt*=[1.8,1,.62][career.duration]
+    dt*=pace()
     f.elapsed+=dt
-    const u=Math.min(1,f.elapsed/1.94)
+    const u=Math.min(1,f.elapsed/approach)
+    if(f.xray&&u===1&&f.elapsed<approach+dissection){this.dissect(f,(f.elapsed-approach)/dissection,dt);return}
+    if(f.staged){
+      // Cut to the wide shot as the slowed spray returns to full speed.
+      this.unstage(f)
+      cinema.release(lag(f.point))
+      this.gore.spray(f.path.to,f.dir,4.6,120,.5)
+    }
     const progress=.02+.98*(1-(1-u)**1.4)
     const pos=origin.clone().lerp(f.point,progress)
     const c=this.camera
     this.bullet.position.copy(pos)
     this.bullet.quaternion.setFromUnitVectors(new V(0,0,-1),f.dir)
-    this.bullet.rotateZ(u*42)
+    this.bullet.rotateZ(u*spin)
     const angle=this.result.shots%2?1:-1
     this.bullet.visible=u<1
     const swing=Math.sin(u*Math.PI)
@@ -415,26 +556,117 @@ export class Game{
     c.lookAt(pos.clone().addScaledVector(f.dir,.28))
     c.fov=39-6*swing;c.updateProjectionMatrix()
     if(u===1&&!f.hit){
-      if(f.ghost){
-        f.fall=new Fall(f.ghost,f.point,f.dir,0,new T.Object3D(),this.port.obstacles)
-        this.port.burst(f.point);sound('hit')
-      }else this.impact(f.mark,f.point,f.dir)
-      f.hit=true
+      this.strike(f)
     }
     if(f.hit){
-      const pan=(f.elapsed-1.94)/1.2
+      const pan=(f.elapsed-approach-(f.xray?dissection:0))/aftermath
       if(f.fall)f.fall.update(dt*.72)
       else f.mark.update(this.result.time,dt*.72)
-      this.port.dust(dt*.72)
+      this.port.dust(dt*.72);this.gore.update(dt*.72)
       c.position.addScaledVector(f.side,angle*pan*.85)
       c.position.y+=pan*.47
       c.position.x+=Math.sin(pan*90)*this.shake*.055*(1-pan)**5
-      const center=(f.ghost??f.mark.body).position.clone()
-      center.y+=1.05-.74*pan
-      c.lookAt(center.addScaledVector(f.dir,.34*pan))
-      c.fov=40+pan*8;c.updateProjectionMatrix()
+      const hips=(f.ghost??f.mark.body).getObjectByName('chest')!.getWorldPosition(new V())
+      if(hips.y<.5&&!f.landed){f.landed=true;sound('drop',.86)}
+      if(career.gore){
+        // Low, close seat with a clear view of the exit side.
+        f.seat??=this.seat(f,hips,angle)
+        c.position.copy(f.seat).addScaledVector(f.side,-angle*pan*.5)
+        c.position.y+=pan*.3
+        c.position.x+=Math.sin(pan*90)*this.shake*.03*(1-pan)**5
+        c.lookAt(hips.addScaledVector(f.dir,.25))
+        c.fov=40-pan*4;c.updateProjectionMatrix();c.updateMatrixWorld()
+      }else{
+        c.lookAt(hips.addScaledVector(f.dir,.34*pan))
+        c.fov=40+pan*8;c.updateProjectionMatrix()
+      }
     }
-    if(f.elapsed>=3.14)this.endFlight()
+    if(f.elapsed>=approach+aftermath+(f.xray?dissection:0))this.endFlight()
+  }
+  private seat(f:Flight,target:T.Vector3,angle:number){
+    const flat=new V(f.dir.x,0,f.dir.z).normalize(),look=new T.Raycaster()
+    let best=target.clone(),room=0
+    for(const [s,d,h] of [[2.5,.9,.5],[-2.5,.9,.5],[2.2,-1.5,.9],[-2.2,-1.5,.9],[.6,-2.7,1.3]]){
+      const p=target.clone().addScaledVector(f.side,angle*s).addScaledVector(flat,d)
+      p.y=Math.max(.7,target.y+h-.35)
+      const line=p.clone().sub(target),far=line.length()
+      look.set(target,line.normalize());look.far=far+.3
+      const wall=look.intersectObjects(this.port.cover,true)[0]
+      if(!wall)return p
+      if(wall.distance>room){room=wall.distance;best=target.clone().addScaledVector(line,Math.max(.9,wall.distance-.35))}
+    }
+    return best
+  }
+  private strike(f:Flight){
+    if(f.ghost){
+      f.fall=new Fall(f.ghost,f.point,f.dir,0,new T.Object3D(),this.port.obstacles)
+      this.wound(f,false);if(!f.xray)this.wound(f,true)
+      sound('hit',f.xray?.52:1)
+    }else this.impact(f)
+    if(!f.xray)cinema.release(lag(f.point))
+    f.hit=true
+  }
+  // Follow the round through the body with time almost stopped.
+  private dissect(f:Flight,s:number,dt:number){
+    const {from,to,entry,exit}=f.path,length=from.distanceTo(to),body=entry.distanceTo(exit),r=f.report!
+    const u=this.interior!.uniforms,c=this.camera,ease=(x:number)=>1-(1-x)**2
+    const turn=this.result.shots%2?1:-1,head=entry.y>1.54
+    if(!f.staged){
+      this.stage(f);cinema.enter(dissection/pace());f.front=-1
+      // Express the camera's side of the body in the rest pose.
+      const name=head?'head':entry.y>.95?'chest':'hips',bone=this.figure(f).body.getObjectByName(name)!
+      const side=f.side.clone().multiplyScalar(turn).transformDirection(bone.matrixWorld.clone().invert()).transformDirection(this.people.tailor.boneAt(name))
+      u.uSide.value.copy(side)
+      if(head){
+        const p=entry.clone().lerp(exit,.5)
+        p.set(0,T.MathUtils.clamp(p.y+.012,1.685,1.715),-.02).addScaledVector(side,.08)
+        u.uCut.value.set(p.x,p.y,p.z,.062)
+      }
+    }
+    const travel=s<.24?T.MathUtils.lerp(-.34,-.012,ease(s/.24)):s<.76?T.MathUtils.lerp(-.012,length+.035,(s-.24)/.52):
+      length+.035+.8*((s-.76)/.24)**1.7
+    const bullet=from.clone().addScaledVector(f.dir,travel),front=travel/length*body
+    this.bullet.visible=true;this.bullet.scale.setScalar(.052);this.bullet.children.at(-1)!.visible=false
+    this.bullet.position.copy(bullet)
+    this.bullet.quaternion.setFromUnitVectors(new V(0,0,-1),f.dir);this.bullet.rotateZ(s*24)
+    this.trail.visible=travel>0
+    if(travel>0){
+      this.trail.position.copy(bullet);this.trail.quaternion.setFromUnitVectors(new V(0,1,0),f.dir)
+      this.trail.scale.set(1,Math.min(travel,length+.05),1)
+      ;(this.trail.material as T.MeshBasicMaterial).opacity=.5*(1-T.MathUtils.smoothstep(s,.78,.95))
+    }
+    const heart=r.organs.includes('Heart')&&front>.02
+    const beat=heart?0:Math.max(0,Math.sin(f.elapsed*7.4))**6
+    u.uBeat.value=beat
+    if(beat>.2&&!f.beating)sound('heart',.9)
+    f.beating=beat>.2
+    u.uFront.value=front
+    if(!f.hit&&travel>-.012)this.strike(f)
+    for(const at of r.fractures)if(front>=at&&f.front!<at){
+      const p=from.clone().addScaledVector(f.dir,at/body*length)
+      this.gore.splinter(p,f.dir,1.9,13);this.gore.spray(p,f.dir,1.5,14,.6);sound('crack',.55+Math.random()*.15)
+    }
+    f.front=front
+    if(!f.exited&&travel>length){f.exited=true;this.wound(f,true)}
+    const slow=dt*T.MathUtils.lerp(.075,.16,T.MathUtils.smoothstep(s,.76,1))
+    if(f.hit){
+      if(f.fall)f.fall.update(slow*.5);else f.mark.update(this.result.time,slow*.5)
+      this.gore.update(slow)
+    }
+    // Swing from behind the round to a side view of the exit.
+    const swing=T.MathUtils.lerp(.8,-.4,T.MathUtils.smoothstep(s,0,1))
+    const distance=(head?.66:.86)*(1.1-.16*Math.sin(s*Math.PI))
+    const focus=from.clone().lerp(to,.5).lerp(bullet,s<.76?.34:.34*(1-(s-.76)/.24)+.08)
+    c.position.copy(focus).addScaledVector(f.side,turn*Math.cos(swing)*distance).addScaledVector(f.dir,-Math.sin(swing)*distance)
+    c.position.y=Math.max(.28,c.position.y+.1+.06*s)
+    const kick=f.hit?Math.exp(-Math.max(0,s-.24)*26)*this.shake*.012:0
+    c.position.x+=Math.sin(s*900)*kick;c.position.y+=Math.cos(s*760)*kick
+    c.lookAt(focus);c.fov=38;c.updateProjectionMatrix()
+    const card=$('autopsy')
+    if(card.hidden&&s>.3){
+      card.innerHTML='<strong>'+r.title+'</strong><span>'+r.detail+'</span><small>'+f.mark.identity+'  •  '+Math.round(origin.distanceTo(f.point))+' M</small>'
+      card.hidden=false
+    }
   }
   private clearIntel(){
     this.focus=undefined;this.dwell=0;$('intel').hidden=true
@@ -506,7 +738,7 @@ export class Game{
         }
       }
       for(const a of this.actors)a.update(r.time,dt)
-      this.port.update(r.time);this.port.dust(dt)
+      this.port.update(r.time);this.port.dust(dt);this.gore.update(dt)
       if(r.time>=this.nextCall&&!this.endDelay){radio(true);this.nextCall=r.time+21+Math.random()*12}
       this.view(dt)
       if(this.transition>0&&this.transition<1){
@@ -528,7 +760,8 @@ export class Game{
     this.canvas.style.filter=['','brightness(1.9) grayscale(1) sepia(1) hue-rotate(63deg) saturate(3)','grayscale(1) contrast(1.8) brightness(.85)'][vision]
     for(const a of this.actors)a.thermal(vision===2)
     this.hud()
-    if(this.flight&&!this.flight.hit)this.lens.render(this.renderer,this.scene,this.camera,this.flight.elapsed/1.94)
+    if(this.flight?.staged)this.lens.xray(this.renderer,this.scene,this.camera,Math.min(1,(this.flight.elapsed-approach)*6)*.92)
+    else if(this.flight&&!this.flight.hit)this.lens.render(this.renderer,this.scene,this.camera,this.flight.elapsed/approach)
     else this.renderer.render(this.scene,this.camera)
     if(!this.flight)this.rifle.render(this.renderer,this.cursor,r.time,dt,this.transition,this.recoil,this.reload/this.spec.reload)
     this.frame=requestAnimationFrame(this.tick)

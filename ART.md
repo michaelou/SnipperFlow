@@ -30,4 +30,6 @@ Make a photorealistic ultra-wide 3:1 panoramic distant background plate for a 3D
 
 ## public/faces.png
 
+The same portraits appear in the dossiers and are projected onto the 3D characters.
+
 A contact sheet of exactly TEN square photorealistic color fictional character headshots, precisely aligned FIVE equal columns and TWO equal rows, overall landscape 5:2 aspect ratio. Borderless edge-to-edge touching tiles, no margins or seams. Each photo is an individual male adult 30 to 55, serious neutral expression facing camera against plain dark gray, shoulders and full head. Subdued documentary studio lighting, realistic skin, muted teal shadows. Diverse distinct fictional faces of European, Middle Eastern, African and Latin American backgrounds. Top row: olive security cap, gray knit cap, buzzcut, navy cap, black sunglasses. Bottom row: red jacket with beard, white collared shirt, dark hoodie with stubble, blue jacket with scarred eyebrow, red beret with dark beard. No writing or icons.

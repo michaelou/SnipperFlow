@@ -13,7 +13,7 @@ function fresh(){
     version:3,xp:0,gun:0,owned:[0],tiers:zeros(10),purchased:zeros(10),slots:[null,null,null] as (Kit|null)[],
     daily:'',ratings:zeros(30),records:zeros(30),mapBest:zeros(6),modes:zeros(7),mastery:zeros(8),
     perfect:0,moving:0,far:0,streak:0,broken:0,dailies:0,rangeBest:0,expert:0,
-    map:0,difficulty:1,climate:1,mode:0,angle:0,duration:1,shake:1,quality:2
+    map:0,difficulty:1,climate:1,mode:0,angle:0,duration:1,shake:1,quality:2,gore:2
   }
 }
 type Profile=ReturnType<typeof fresh>
@@ -24,7 +24,7 @@ export function decode(input:unknown):Profile{
   const src=input as Record<string,unknown>,p=fresh()
   if(src.version!==3&&(!Array.isArray(src.gear)||src.version!==undefined))return fail()
   for(const key of ['cash','total','kills','shots','missions','wins','civilians','best'])if(!bounded(src[key]))return fail()
-  const limits:Record<string,number>={volume:100,sensitivity:200,gun:7,map:5,difficulty:4,climate:5,mode:6,angle:4,duration:2,shake:2,quality:3}
+  const limits:Record<string,number>={volume:100,sensitivity:200,gun:7,map:5,difficulty:4,climate:5,mode:6,angle:4,duration:2,shake:2,quality:3,gore:2}
   for(const key of Object.keys(p) as (keyof Profile)[]){
     const value=src[key],base=p[key]
     if(value===undefined||key==='slots')continue
@@ -120,101 +120,4 @@ export function settle(c:Profile,m:Contract,r:Result){
     }
   }
   return {bonus,xp,payout}
-}
-let audio:AudioContext, master:GainNode, noise:AudioBuffer
-let calls:AudioBuffer|undefined, transmission:AudioBufferSourceNode|undefined
-let call=0
-let mix:GainNode,air:BiquadFilterNode,levelNode:GainNode
-export function ambience(map:number,weather:number){
-  if(!mix)return
-  mix.gain.value=map===0?1.6:map===5?.78:0
-  air.frequency.value=[350,640,280,490,810,420][map]+(weather===2?2100:0)
-  levelNode.gain.value=weather===2?.18:map===2||map===3?.24:.12
-}
-export function radio(on:boolean){
-  transmission?.stop();transmission=undefined
-  if(!on||!audio||career.muted||!career.radio||!calls)return
-  const source=audio.createBufferSource(),gain=audio.createGain()
-  source.buffer=calls;gain.gain.value=.29
-  source.connect(gain).connect(master)
-  source.start(0,(call++%6)*4,4)
-  transmission=source
-}
-export function initSound(){
-  if(!window.AudioContext)return
-  if(!audio){
-    audio=new AudioContext()
-    void fetch('./dispatch.wav').then(r=>r.arrayBuffer()).then(b=>audio.decodeAudioData(b))
-      .then(data=>{calls=data}).catch(()=>{})
-    master=audio.createGain()
-    master.connect(audio.destination)
-    noise=audio.createBuffer(1,audio.sampleRate*2,audio.sampleRate)
-    let data=noise.getChannelData(0)
-    for(let i=0;i<data.length;i++)data[i]=Math.random()*2-1
-    const breeze=audio.createBufferSource(), level=audio.createGain()
-    air=audio.createBiquadFilter();levelNode=level
-    breeze.buffer=noise
-    breeze.loop=true
-    air.frequency.value=350
-    level.gain.value=.12
-    breeze.connect(air).connect(level).connect(master)
-    breeze.start()
-    const harbor=new Audio('./harbor.wav')
-    harbor.loop=true
-    const bed=audio.createMediaElementSource(harbor)
-    mix=audio.createGain()
-    mix.gain.value=1.6
-    bed.connect(mix).connect(master)
-    void harbor.play().catch(()=>{})
-  }
-  void audio.resume()
-  master.gain.value=career.muted?0:career.volume/100
-}
-export function sound(kind:'click'|'shot'|'hit'|'load'|'flight'|'lock'|'bolt'|'debris'|'scope',weapon=career.gun){
-  if(!audio||career.muted)return
-  function layer(start:number, duration:number, volume:number, hz:number, pitch=0){
-    const src=pitch?audio.createOscillator():audio.createBufferSource()
-    const time=audio.currentTime+start
-    if('buffer' in src)src.buffer=noise
-    else {
-      src.frequency.value=pitch
-      src.frequency.exponentialRampToValueAtTime(pitch*.45,time+duration)
-    }
-    const filter=audio.createBiquadFilter(), gain=audio.createGain()
-    filter.frequency.value=hz
-    gain.gain.setValueAtTime(volume,time)
-    gain.gain.exponentialRampToValueAtTime(.0001,time+duration)
-    src.connect(filter).connect(gain).connect(master)
-    src.start(time)
-    src.stop(time+duration)
-  }
-  if(kind==='scope'){
-    layer(0,.15,.23,1600);layer(.09,.17,.1,3500)
-  }else if(kind==='lock'){
-    layer(0,.08,.19,2800);layer(.015,.09,.07,1900,1280);layer(.104,.07,.07,2300,1640)
-    layer(.18,.16,.12,2600)
-  }else if(kind==='bolt'){
-    layer(0,.11,.45,3400);layer(.04,.21,.23,5000);layer(.21,.13,.46,2700)
-    layer(.23,.18,.13,3500,640);layer(.36,.13,.39,5600)
-  }else if(kind==='debris'){
-    for(let i=0;i<8;i++)layer(Math.random()*.25,.19,.09,1400+Math.random()*4900)
-  }else if(kind==='shot'){
-    const pitch=[126,184,158,114,97,145,73,90][weapon]
-    layer(0,.2+weapon*.018,1.21,3700+pitch*26)
-    layer(0,.55,.95,800,pitch)
-    layer(.045,1.7,1.3,520)
-    layer(.21,1,.46,1000)
-    layer(.31+weapon*.03,.8,.25,800)
-    layer(.63,1.3,.28,460);layer(.94,.73,.11,900)
-  }else if(kind==='load'){
-    layer(0,.17,.48,3500)
-    layer(.22,.09,.3,5300)
-    layer(.41,.19,.54,2300)
-  }else if(kind==='hit'){
-    layer(0,.27,.68,1400)
-    layer(.06,.3,.22,2000,1100)
-  }else if(kind==='flight'){
-    layer(.17,1.8,.41,600)
-    layer(.27,1.5,.1,550,275)
-  }else layer(0,.075,.22,4900)
 }
