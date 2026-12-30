@@ -1,5 +1,6 @@
 import * as T from 'three'
-import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
+import {activity} from './activity'
+import {Model,cube,pipe,lamp} from './model'
 
 const V=T.Vector3
 function texture(w:number,h:number,paint:(c:CanvasRenderingContext2D)=>void){
@@ -36,42 +37,6 @@ function containerTexture(label:string){
     grit(c,25000,1024,256)
   })
 }
-const cube=new T.BoxGeometry(), pipe=new T.CylinderGeometry(.5,.5,1,16), oval=new T.SphereGeometry(.5,12,10)
-const paint=new T.MeshStandardMaterial({roughness:.78,vertexColors:true})
-const lamp=new T.MeshBasicMaterial({vertexColors:true})
-// Batch rigid parts by material, keeping each articulated joint independent.
-export class Model extends T.Group{
-  private parts=new Map<T.Material,T.BufferGeometry[]>()
-  part(x:number,y:number,z:number,w:number,h:number,d:number,color:number,shape:T.BufferGeometry=cube,mat:T.Material=paint){
-    const g=shape.clone().scale(w,h,d)
-    const rgb=new T.Color(color)
-    const a=new T.BufferAttribute(new Float32Array(g.attributes.position.count*3),3)
-    for(let i=0;i<a.count;i++)a.setXYZ(i,rgb.r,rgb.g,rgb.b)
-    g.setAttribute('color',a)
-    if(!this.parts.has(mat))this.parts.set(mat,[])
-    this.parts.get(mat)!.push(g)
-    return (rx=0,ry=0,rz=0)=>g.rotateX(rx).rotateY(ry).rotateZ(rz).translate(x,y,z)
-  }
-  box(x:number,y:number,z:number,w:number,h:number,d:number,color:number,shape=cube as T.BufferGeometry,mat:T.Material=paint){
-    this.part(x,y,z,w,h,d,color,shape,mat)()
-  }
-  beam(a:number[],b:number[],w:number,col:number){
-    const from=new V(...a),to=new V(...b),dir=to.clone().sub(from)
-    const p=from.lerp(to,.5)
-    this.part(p.x,p.y,p.z,w,dir.length(),w,col)().translate(-p.x,-p.y,-p.z)
-      .applyQuaternion(new T.Quaternion().setFromUnitVectors(new V(0,1,0),dir.normalize())).translate(p.x,p.y,p.z)
-  }
-  bake(casts=true){
-    for(const [mat,parts] of this.parts){
-      const mesh=new T.Mesh(mergeGeometries(parts),mat)
-      mesh.castShadow=casts&&mat!==lamp;mesh.receiveShadow=mat!==lamp
-      this.add(mesh)
-      for(const g of parts)g.dispose()
-    }
-    this.parts.clear()
-    return this
-  }
-}
 const charcoal=0x25292e, steel=0x454954, ivory=0xd7cec0, yellow=0xec9626
 export function harbor(scene:T.Scene){
   scene.fog=new T.FogExp2(0xffbb88,.0026)
@@ -81,6 +46,17 @@ export function harbor(scene:T.Scene){
   const panorama=new T.Mesh(new T.PlaneGeometry(1240,413),new T.MeshBasicMaterial({map:sky,fog:false}))
   panorama.position.set(0,49,-470)
   scene.add(panorama)
+  const tide={value:0}
+  panorama.material.onBeforeCompile=shader=>{
+    shader.uniforms.tide=tide
+    shader.fragmentShader='uniform float tide;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+      vec2 uvSea=vMapUv;
+      float wet=1.-smoothstep(.405,.42,uvSea.y);
+      uvSea.x+=wet*.00085*sin(uvSea.y*1140.+tide*1.6+uvSea.x*86.);
+      uvSea.y+=wet*.0016*sin(uvSea.y*520.+tide*1.9+uvSea.x*51.);
+      diffuseColor*=texture2D(map,uvSea);
+    `)
+  }
   scene.add(new T.HemisphereLight(0xefedff,0xa4a4b9,1.17))
   const sun=new T.DirectionalLight(0xffbd80,3.8)
   sun.position.set(50,53,-161)
@@ -104,7 +80,10 @@ export function harbor(scene:T.Scene){
   channel.position.set(0,-3.15,105);channel.rotation.x=-Math.PI/2
   scene.add(channel)
   const yard=new Model()
-  const box=yard.box.bind(yard),beam=yard.beam.bind(yard)
+  const obstacles:T.Box3[]=[]
+  const lifts:{frame:Model,ropes:Model,x:number,z:number,s:number}[]=[]
+  let box=yard.box.bind(yard)
+  const beam=yard.beam.bind(yard)
   const concrete=texture(1024,1024,c=>{
     c.fillStyle='#b8b2a7';c.fillRect(0,0,1024,1024)
     for(let i=0;i<450;i++){
@@ -157,12 +136,12 @@ export function harbor(scene:T.Scene){
   function cargo(x:number,y:number,z:number){
     const col=colors[Math.floor(rand()*colors.length)]
     const logo=Math.floor(rand()*4)
-    if(y===0)shade(x,z,12,2.5)
+    if(y===0){shade(x,z,12,2.5);obstacles.push(new T.Box3(new V(x-6,0,z-1.26),new V(x+6,2.65,z+1.26)))}
     box(x,y+1.32,z,11.9,2.61,2.49,col,cube,mats[logo])
-    if(logo<3&&col!==0xddd5bb)box(x-1.6,y+1.31,z+1.254,5.9,1.08,1,0xccc6bc,plane,logos[logo])
+    if(logo<3&&col!==0xddd5bb)box(x-1.6,y+1.31,z+1.266,5.9,1.08,1,0xccc6bc,plane,logos[logo])
     for(const dx of [-5.7,5.7]){
-      box(x+dx,y+2.42,z+1.252,.28,.13,.022,yellow)
-      box(x+dx,y+.2,z+1.252,.28,.13,.022,yellow)
+      box(x+dx,y+2.42,z+1.264,.28,.13,.022,yellow)
+      box(x+dx,y+.2,z+1.264,.28,.13,.022,yellow)
     }
     for(const s of [-1,1]){
       box(x+s*5.94,y+1.32,z,.13,2.64,2.54,col)
@@ -221,9 +200,14 @@ export function harbor(scene:T.Scene){
         beam([x+(j+1)*s,23.1,z+k*2],[x+(j+2)*s,22,z+k*2],.09,col)
       }
       box(x+11*s,23.1,z+k*2,43,.12,.12,col)
-      for(const m of [14,18])box(x+m*s,16,z+k*1.2,.055,11,.055,charcoal)
+
     }
-    box(x+16*s,10.5,z,6,.45,3,yellow)
+    const frame=new Model(),ropes=new Model()
+    for(const k of [-1,1])for(const side of [-1,1])ropes.box(side*2,-.5,k*1.2,.06,1,.06,charcoal)
+    frame.box(0,0,0,6,.45,3,yellow)
+    frame.box(0,-1.47,0,6,2.49,2.5,s>0?0xab472a:0x43656f,cube,mats[2])
+    scene.add(frame.bake(false),ropes.bake(false))
+    lifts.push({frame,ropes,x,z,s})
     box(x-6*s,22,z,8,4,5,steel)
     box(x+5*s,20,z,3,3,3,ivory)
     box(x+5*s,20,z+1.54,2.75,2,.1,charcoal)
@@ -232,6 +216,8 @@ export function harbor(scene:T.Scene){
   }
   crane(-43,-129,1);crane(57,-129,-1);crane(-90,-165,1)
   // Freighter with a deck, bridge, radar masts and stacks.
+  const ship=new Model()
+  box=ship.box.bind(ship)
   box(-38,-1.5,-169,95,7,18,0x202730)
   box(-38,2,-169,95,.5,18.3,0x842e20)
   for(let x=-65;x<6;x+=12.2)for(let j=0;j<1+Math.floor(rand()*3);j++)cargo(x,2.3+2.65*j,-163)
@@ -242,6 +228,8 @@ export function harbor(scene:T.Scene){
   }
   box(-77,17,-169,.3,9,.3,steel)
   box(-77,20,-169,6,.22,.22,ivory)
+  scene.add(ship.bake(false))
+  box=yard.box.bind(yard)
   const glow=texture(128,128,c=>{
     const g=c.createRadialGradient(64,64,1,64,64,64)
     g.addColorStop(0,'#fffed9');g.addColorStop(.12,'#ffb05295');g.addColorStop(1,'#ff701000')
@@ -261,6 +249,7 @@ export function harbor(scene:T.Scene){
   for(let i=0;i<100;i++){
     const x=rand()*100-50,z=[-67,-76,-94,-118][i%4]
     const height=rand()+.4
+    obstacles.push(new T.Box3(new V(x-.6,0,z-.56),new V(x+.6,height,z+.56)))
     shade(x,z,1.22,1.1)
     box(x,height/2,z,1.15,height,1.1,0x927050)
     for(const k of [-1,1]){
@@ -277,6 +266,7 @@ export function harbor(scene:T.Scene){
       for(let i=-3;i<=3;i++){
         box(x+i*.49,.48,z+.245,.49,.28,.022,i%2===0?yellow:charcoal)
       }
+      obstacles.push(new T.Box3(new V(x-1.92,0,z-.35),new V(x+1.92,.68,z+.35)))
       shade(x,z,4,.65)
     }
   }
@@ -294,5 +284,20 @@ export function harbor(scene:T.Scene){
   }
   for(const x of [-3,-2,2.8])truck.part(x,.55,0,1.1,2.6,1.1,charcoal,pipe)(Math.PI/2)
   truck.bake(false);scene.add(truck)
-  return {yard,truck}
+  const life=activity(scene)
+  return {sky,yard,truck,obstacles,cover:[yard,truck,life.forklift],burst:life.burst,dust:life.dust,
+    update(t:number){
+      tide.value=t
+      sea.offset.set(.021*t,.035*t)
+      truck.position.set((t*3.2+40)%156-78,0,-78)
+      ship.position.set(65*Math.sin(t*.012),Math.sin(t*.83)*.22,0)
+      for(const {frame,ropes,x,z,s} of lifts){
+        const phase=t*.29+x*.32
+        frame.position.set(x+s*(17+8*Math.sin(phase)),13-3.1*Math.cos(phase*2),z)
+        ropes.position.set(frame.position.x,21.5,z)
+        ropes.scale.y=21.5-frame.position.y
+      }
+      life.move(t)
+    }
+  }
 }

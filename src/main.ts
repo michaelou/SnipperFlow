@@ -1,7 +1,8 @@
 import './style.css'
 import {createIcons,createElement, Banknote,Volume2,VolumeX,Maximize,Minimize,Crosshair,ChevronsRight,Map,ChartNoAxesColumn,Settings,MapPin,ChevronRight,X} from 'lucide'
-import {$,career as c,initSound,sound,save,cash,clock,accuracy,type Result} from './profile'
+import {$,career as c,initSound,sound,radio,save,cash,clock,accuracy,type Result} from './profile'
 import {Game} from './game'
+import {loadPeople} from './actors'
 
 createIcons({icons:{Banknote,Volume2,Maximize,Crosshair,ChevronsRight,Map,ChartNoAxesColumn,Settings,MapPin,ChevronRight}})
 save()
@@ -61,11 +62,13 @@ function settings(back=()=>dialog.close()){
     <p>High value triggers the bullet camera on bounties worth $1,500 or more. Press Space to skip.</p>
     <label class="row">Scope sensitivity<input type="range" min="25" max="200" value="${c.sensitivity}" id="sensitivity"></label>
     <label class="row">Sound volume<input type="range" min="0" max="100" value="${c.muted?0:c.volume}" id="volume"></label>
+    <label class="row">Harbor radio<input type="checkbox" id="radio" ${c.radio?'checked':''}></label>
     <label class="row">Target markers<input type="checkbox" id="assist" ${c.assist?'checked':''}></label>
     `+action('done','Done'),back)
   const camera=$('camera') as HTMLSelectElement
   camera.value=c.camera
   camera.onchange=()=>{c.camera=camera.value;save()}
+  $('radio').onchange=()=>{c.radio=($('radio') as HTMLInputElement).checked;radio(false);save()}
   $('assist').onchange=()=>{c.assist=($('assist') as HTMLInputElement).checked;save()}
   for(const key of ['volume','sensitivity'] as const){
     const range=$(key) as HTMLInputElement
@@ -119,7 +122,7 @@ function home(){
 }
 function pause(){
   const resume=()=>{dialog.close();game!.resume()}
-  panel('Paused','The Harbor','<p>Right-click to toggle the scope. Scroll to zoom, hold Shift to steady your aim and left-click to fire. Press R to reload and hold Tab to locate marks.</p>'+
+  panel('Paused','The Harbor','<p>Right-click or press Q to toggle the scope. Esc leaves the scope first. Hold the reticle over a person to identify them. Scroll to zoom, hold Shift to steady your aim and left-click to fire. Press R to reload and hold Tab to locate marks.</p>'+
     action('resume','Resume')+action('options','Settings',false)+action('exit','Abandon mission',false),resume)
   $('resume').onclick=resume
   $('options').onclick=()=>settings(pause)
@@ -136,24 +139,31 @@ function finish(r:Result){
   $('again').onclick=start
   $('exit').onclick=home
 }
-function start(){
+let starting=false
+async function start(){
+  if(starting)return
+  starting=true
   dialog.close()
   initSound()
   try{
-    game??=new Game(pause,finish)
+    if(!game){
+      $('play').setAttribute('aria-busy','true')
+      const people=await loadPeople()
+      game=new Game(pause,finish,people)
+    }
     $('home').hidden=true
     $('game').hidden=false
     game.start()
   }catch(e){
     console.error(e);home()
     panel('Unable to launch','Graphics','<p>Enable hardware acceleration and WebGL 2 in a desktop browser, then reload the game.</p>')
-  }
+  }finally{starting=false;$('play').removeAttribute('aria-busy')}
 }
 $('play').onclick=start
 document.addEventListener('click',e=>{if((e.target as Element).closest('button')){initSound();sound('click')}},true)
 const nav=Array.from(document.querySelectorAll('nav button')) as HTMLButtonElement[]
 window.addEventListener('keydown',e=>{
-  if(dialog.open||$('home').hidden||e.repeat)return
+  if(starting||dialog.open||$('home').hidden||e.repeat)return
   const i=nav.indexOf(document.activeElement as HTMLButtonElement)
   if(e.key==='ArrowDown'||e.key==='ArrowUp'){
     e.preventDefault()

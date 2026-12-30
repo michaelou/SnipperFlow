@@ -7,7 +7,7 @@
     "three": "^0.188.0"
   },
   "name": "sniper-flow",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",

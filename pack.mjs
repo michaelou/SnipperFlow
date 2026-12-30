@@ -1,9 +1,13 @@
 import {readFileSync,writeFileSync} from "node:fs"
 const read = p => readFileSync('dist/'+p,'utf8')
 const image = file => 'data:image/png;base64,' + readFileSync('dist/'+file).toString('base64')
+const fileUrl = (file,type) => 'data:'+type+';base64,'+readFileSync('dist/'+file).toString('base64')
 const page = read('index.html')
   .replace(/<link rel="stylesheet"[^>]+href="\.\/([^"]+)">/, (_,path)=>'<style>'+read(path)+'</style>')
   .replace(/<script type="module"[^>]+src="\.\/([^"]+)"><\/script>/,(_,path)=>'<script type="module">'+read(path).replaceAll('</script','<\\/script')+'</script>')
+  .replaceAll('./dispatch.wav',()=>fileUrl('dispatch.wav','audio/wav'))
+  .replaceAll('./walker.glb',()=>fileUrl('walker.glb','model/gltf-binary'))
+  .replaceAll('./harbor.wav',()=>fileUrl('harbor.wav','audio/wav'))
   .replaceAll('./horizon.png',()=>image('horizon.png'))
   .replaceAll('./harbor.png',()=>image('harbor.png'))
 if (page.includes('./assets/')) throw Error('Missing inline resource')

@@ -82,7 +82,7 @@ export function optics(ctx:CanvasRenderingContext2D,camera:T.PerspectiveCamera,a
       if(scan)label(cash(a.value),px,top-25,gold)
     }
   }
-  if(focus&&!scan){
+  if(focus&&!scan&&!zoom){
     const value=focus.value
     const meters=Math.round(focus.body.position.distanceTo(camera.position))
     label(focus.name.toUpperCase()+'  '+cash(value)+'  •  '+meters+' M',
@@ -90,4 +90,5 @@ export function optics(ctx:CanvasRenderingContext2D,camera:T.PerspectiveCamera,a
   }
   if(flash>0){ctx.fillStyle='rgba(255,215,145,'+flash+')';ctx.fillRect(0,0,w,h)}
   ctx.restore()
+  return focus
 }

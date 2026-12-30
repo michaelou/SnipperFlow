@@ -1,11 +1,12 @@
 import * as T from 'three'
-import {Model} from './harbor'
-import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
+import {GLTFLoader,type GLTF} from 'three/addons/loaders/GLTFLoader.js'
+import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js'
+import {clone} from 'three/addons/utils/SkeletonUtils.js'
+import {Model} from './model'
+import {Fall} from './fall'
 
-import {mergeVertices} from 'three/addons/utils/BufferGeometryUtils.js'
-const round=mergeVertices(new RoundedBoxGeometry(1,1,1,1,.22))
-const oval=new T.SphereGeometry(.5,14,12), cyl=new T.CylinderGeometry(.5,.5,1,16)
-const dark=0x171b21, tan=0x695a41
+const callSigns=['Dax Mercer','Oren Bell','Tomas Reed','Anton Lenz','Leo Novak','Dario Beck','Viktor Kovac','Bruno Voss','Elias Maren','Silas Kane','Port crew 04','Port crew 07','Port crew 11','Port crew 12']
+const V=T.Vector3
 const roles:[string,number,number][]=[
   ['Guard',250,0x59614a],['Patrol leader',500,0x434d5b],
   ['Arms dealer',1500,0x9e442c],['High value',3000,0xe7d9bb],
@@ -16,112 +17,148 @@ export const lanes=[
   [-34,85,4],[-16,88,5],[-5,85,3],[13,87,5],[33,86,5],
   [-38,111,6],[-20,112,5],[4,110,4],[22,110,4],[39,110,5]
 ]
+
+export function loadPeople(){
+  return new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync('./walker.glb')
+}
+
+// Tint fabric by the bones influencing it, retaining the original skin and denim textures.
+function uniform(mesh:T.SkinnedMesh,role:number){
+  const g=mesh.geometry.clone(),joints=g.attributes.skinIndex,weights=g.attributes.skinWeight
+  const colors=new T.BufferAttribute(new Float32Array(joints.count*3),3)
+  const coat=new T.Color([0x8b925a,0x7191a9,0xc55833,0xffefd6,0x56545a,0xff8a16][role])
+  const denim=new T.Color(role===5?0xffffff:0x716955)
+  const tint=new T.Color(),white=new T.Color()
+  for(let i=0;i<joints.count;i++){
+    let top=0,bottom=0
+    for(let k=0;k<4;k++){
+      const bone=mesh.skeleton.bones[joints.getComponent(i,k)].name
+      if(/spine|chest|arm|shoulder/.test(bone))top+=weights.getComponent(i,k)
+      if(/hips|thigh|calf|foot|toe/.test(bone))bottom+=weights.getComponent(i,k)
+    }
+    tint.copy(white).lerp(coat,top).lerp(denim,bottom)
+    colors.setXYZ(i,tint.r,tint.g,tint.b)
+  }
+  g.setAttribute('color',colors)
+  return g
+}
 export class Actor{
-  body=new Model()
-  limbs:Model[]=[]
-  knees:Model[]=[]
+  body=new T.Group()
+  private mixer:T.AnimationMixer
+  private actions:T.AnimationAction[]
+  private mesh:T.SkinnedMesh
+  private fall?:Fall
+  private velocity=0
+  private gear=new Model()
+  private scene:T.Scene
+  private chest:T.Object3D
+  private head:T.Object3D
+  private scale:number
+  private talk=0
   shadow=new T.Mesh(new T.CircleGeometry(1,20),new T.MeshBasicMaterial({color:0x100b09,transparent:true,opacity:.46,depthWrite:false}))
   alive=true
-  fall=0
   phase=0
   lane=lanes[0]
   moving=false
   name:string
   value:number
   speed:number
-  constructor(public role:number,scene:T.Scene){
-    const [name,value,coat]=roles[role]
-    this.name=name;this.value=value
-    this.speed=[0,.97,.55,.72,1.43,.57][role]
-    const b=this.body, worker=role===5, uniform=role<2||role===4
-    const skin=[0xb17a52,0xc38963,0x98603f,0xa86d50,0x995332,0xbf8458][role]
-    const pants=role===0?0x484739:worker?0x40516a:0x252731
-    b.box(0,.92,0,.39,.25,.27,pants,round)
-    b.box(0,1.23,0,.475,.59,.31,coat,round)
-    b.box(0,1.001,0,.45,.097,.325,dark,round)
-    b.box(0,1,.163,.09,.07,.02,tan)
-    b.box(0,1.54,0,.157,.18,.16,skin,cyl)
-    b.box(0,1.69,.019,.25,.322,.265,skin,round)
-    b.box(0,1.672,.15,.046,.069,.056,skin,oval)
-    b.box(0,1.722,.146,.248,.055,.04,dark,round)
-    b.box(0,1.797,-.007,.269,.126,.29,0x302721,round)
-    b.box(0,1.68,-.076,.259,.175,.16,0x302721,round)
-    if(uniform||worker){
-      const hat=worker?0xffc324:role===4?0x9b2820:dark
-      b.box(0,1.818,0,.317,.194,.345,hat,oval)
-      b.box(0,1.795,.037,.338,.039,.398,hat,oval)
+  identity:string
+  constructor(public role:number,scene:T.Scene,model:GLTF,id:number,cache:Map<number,T.BufferGeometry>){
+    this.scene=scene
+    this.identity=callSigns[id]
+    this.name=roles[role][0];this.value=roles[role][1]
+    this.speed=[0,1.08,.82,.96,1.52,.88][role]
+    this.scale=1+(id%4)*.016
+    const rig=clone(model.scene)
+    this.body.add(rig)
+    this.body.scale.set(this.scale+(id%3)*.035,this.scale,this.scale)
+    this.mesh=rig.getObjectByName('casual-walker') as T.SkinnedMesh
+    if(!cache.has(role))cache.set(role,uniform(this.mesh,role))
+    this.mesh.geometry=cache.get(role)!
+    const mat=(this.mesh.material as T.MeshStandardMaterial).clone()
+    mat.vertexColors=true;mat.roughness=.92
+    this.mesh.material=mat;this.mesh.receiveShadow=true
+    // Conservative bounds cover both upright and fallen poses.
+    this.mesh.boundingSphere=new T.Sphere(new V(0,.8,0),4)
+    this.head=rig.getObjectByName('head')!
+    this.head.scale.setScalar(1)
+    this.chest=rig.getObjectByName('chest')!
+    const helmet=new Model(),vest=new Model(),sphere=new T.SphereGeometry(.5,24,16)
+    const dark=0x202428,work=role===5
+    if(role!==2&&role!==3){
+      const color=work?0xffbe15:role===4?0x9f2819:0x34362f
+      helmet.box(0,.114,0,.259,.191,.287,color,sphere)
+      helmet.box(0,.09,.038,.27,.029,.347,color,sphere)
+      if(work)helmet.box(0,.192,.006,.063,.029,.179,color,sphere)
+      else for(const s of [-1,1])helmet.box(.112*s,.029,.004,.045,.112,.081,dark,sphere)
+      this.head.add(helmet.bake(false))
+      const strap=work?0xffedac:0x383c34
+      for(const s of [-1,1]){
+        vest.box(.117*s,.07,.131,.047,.29,.037,strap)
+        vest.box(.117*s,.07,-.118,.047,.29,.037,strap)
+      }
+      if(work){
+        vest.box(0,-.045,.011,.384,.05,.284,strap)
+      }else{
+        vest.box(0,.004,.033,.353,.287,.278,dark)
+        for(let i=-1;i<=1;i++)vest.box(i*.106,-.073,.187,.095,.134,.067,strap)
+        vest.box(0,.08,.177,.118,.032,.01,role===4?0xad2720:0xc39a5a)
+      }
+      this.chest.add(vest.bake(false))
     }
-    if(uniform){
-      b.box(0,1.258,.017,.444,.443,.365,role===0?0x303629:dark,round)
-      for(let j=-1;j<=1;j++)b.box(.134*j,1.17,.218,.12,.19,.079,role===0?tan:0x303137,round)
-      for(const s of [-1,1])b.box(.152*s,1.43,.06,.076,.2,.29,dark,round)
-      b.box(0,1.345,.205,.168,.044,.023,0xd18c45)
-      b.box(0,1.629,.106,.251,.136,.128,dark,round)
-    }else if(worker){
-      for(const x of [-.135,.135])b.box(x,1.287,0,.05,.48,.317,0xffeaaa)
-      b.box(0,1.171,0,.474,.05,.323,0xffeaaa)
-    }else{
-      b.box(0,1.338,.155,.095,.349,.017,role===3?0x732422:0x272d32)
-      b.box(0,1.582,.071,.241,.084,.173,0x47312b,round)
-    }
-    for(const s of [-1,1]){
-      const thigh=new Model(), shin=new Model(), arm=new Model()
-      thigh.position.set(.112*s,.923,0)
-      thigh.box(0,-.213,0,.194,.484,.237,pants,round)
-      thigh.box(.077*s,-.257,.01,.085,.173,.193,pants,round)
-      shin.position.y=-.419
-      shin.box(0,-.181,0,.158,.425,.193,pants,round)
-      shin.box(0,-.04,.061,.161,.156,.129,dark,round)
-      shin.box(0,-.39,.06,.185,.173,.32,0x241e1b,round)
-      thigh.add(shin.bake(false))
-      this.knees.push(shin)
-      arm.position.set(s*.259,1.421,0)
-      arm.box(0,-.132,0,.17,.37,.195,coat,round)
-      if(uniform)arm.box(s*.007,-.131,0,.176,.07,.2,0xbc4622,round)
-      arm.part(0,-.42,.052,.15,.306,.16,coat,round)(-.35)
-      arm.box(0,-.609,.118,.128,.16,.154,uniform?dark:skin,round)
-      b.add(thigh.bake(false),arm.bake(false))
-      this.limbs.push(thigh,arm)
-    }
+    // Radio clipped at the belt, released into the world on impact.
+    this.gear.box(0,0,0,.094,.157,.058,dark)
+    this.gear.box(.03,.113,0,.014,.101,.014,dark)
+    this.gear.box(0,.027,.03,.072,.036,.006,0x97aaa4)
+    this.gear.bake(false)
+    this.mixer=new T.AnimationMixer(rig)
+    this.actions=['idle','look_around','walk'].map(name=>this.mixer.clipAction(T.AnimationClip.findByName(model.animations,name)!).play())
     this.shadow.rotation.x=-Math.PI/2
-    this.shadow.scale.set(.4,1.28,1)
     this.shadow.rotation.z=-.49
-    scene.add(b.bake(false),this.shadow)
+    scene.add(this.body,this.shadow)
   }
   reset(lane:number[]){
     this.lane=lane;this.phase=Math.random()*6.28
-    this.alive=this.body.visible=this.shadow.visible=true
-    this.fall=0
-    this.body.rotation.set(0,0,0,'YXZ')
+    this.alive=true;this.fall=undefined
+    this.chest.add(this.gear)
+    this.gear.position.set(.182,-.132,.109);this.gear.rotation.set(0,.57,0);this.gear.scale.setScalar(1)
+    this.shadow.scale.set(.4,1.28,1)
+    this.actions.forEach(a=>a.time=this.phase%a.getClip().duration)
     this.update(0,0)
   }
+  hit(point:T.Vector3,dir:T.Vector3,boxes:T.Box3[]){
+    this.alive=false
+    this.scene.attach(this.gear)
+    this.fall=new Fall(this.body,point,dir,this.velocity,this.gear,boxes.filter(b=>b.distanceToPoint(this.body.position)<3.5))
+    this.shadow.scale.set(.62,1.14,1)
+  }
   update(time:number,dt:number){
-    const b=this.body
-    if(!this.alive){
-      this.fall=Math.min(1,this.fall+dt*1.65)
-      b.rotation.x=-1.52*this.fall*this.fall
-      b.position.y=.17*this.fall
-      if(this.fall===1)b.visible=this.shadow.visible=false
-      return
-    }
+    if(this.fall){this.fall.update(dt);return}
     const [x,z,r]=this.lane
-    const angle=this.phase+time*this.speed/r
-    const velocity=Math.cos(angle)*this.speed
-    this.moving=Math.abs(velocity)>.18
-    const gait=Math.sin(Math.sin(angle)*r*5)*Math.min(1,Math.abs(velocity)*2)
-    b.position.set(x+r*Math.sin(angle),Math.abs(gait)*.034,-z)
-    b.rotation.y=this.speed?Math.atan(velocity*5):Math.sin(this.phase+time*.6)*.6
-    this.shadow.position.set(b.position.x-.24,.039,-z+.46)
-    for(let i=0;i<2;i++){
-      const swing=i?gait:-gait
-      this.limbs[i*2].rotation.x=.44*swing
-      this.knees[i].rotation.x=.09+Math.max(0,-swing)*.47
-      this.limbs[i*2+1].rotation.x=-.37*swing-.08
-    }
+    const angle=this.phase+time*this.speed/(r*1.32)
+    const lanePos=1.08*Math.sin(angle)
+    this.velocity=Math.abs(lanePos)>=1?0:Math.cos(angle)*this.speed*.82
+    this.moving=Math.abs(this.velocity)>.12
+    this.body.position.set(x+r*T.MathUtils.clamp(lanePos,-1,1),0,-z)
+    this.body.rotation.y=this.speed?Math.atan(Math.cos(angle)*8):Math.sin(this.phase+time*.6)*.6
+    this.shadow.position.set(this.body.position.x-.24,.039,-z+.46)
+    const walking=Math.min(1,Math.abs(this.velocity)*2.8)
+    const glance=.5+.5*Math.sin(this.phase+time*.59)
+    this.actions[0].weight=(1-walking)*(1-glance)
+    this.actions[1].weight=(1-walking)*glance
+    this.actions[2].weight=walking
+    this.actions[2].timeScale=Math.max(.4,Math.abs(this.velocity)/1.21)
+    this.mixer.update(dt)
+    this.talk=!this.moving&&Math.sin(time*.9+this.phase)>.45?.13:0
+    this.head.rotateY(Math.sin(time*1.47+this.phase)*this.talk)
+    this.head.rotateX(Math.sin(time*7)*this.talk*.26)
+    this.body.updateMatrixWorld(true)
   }
 }
-export function cast(scene:T.Scene){
-  return [0,0,0,1,1,1,2,2,3,4,5,5,5,5].map(role=>new Actor(role,scene))
+export function cast(scene:T.Scene,model:GLTF){
+  const cache=new Map<number,T.BufferGeometry>()
+  return [0,0,0,1,1,1,2,2,3,4,5,5,5,5].map((role,id)=>new Actor(role,scene,model,id,cache))
 }
 
 export function projectile(){

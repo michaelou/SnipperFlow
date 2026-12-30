@@ -1,6 +1,12 @@
-# Sniper Flow
+# Sniper Flow 2.0
 
-Open **SniperFlow.html** directly in desktop Chrome or Edge with WebGL 2 enabled. The single file contains the game, artwork, and fonts. It works offline. A mouse and keyboard are recommended.
+Open **SniperFlow.html** directly in desktop Chrome or Edge with WebGL 2 enabled. The portable build includes the game, character model, artwork, audio, and fonts. It works offline. A mouse and keyboard are recommended.
+
+## Version 2
+
+The wide view shows the rifle, scope and supporting hand. Aim near a mark and right-click to raise the rifle. Hold the reticle over a person briefly for a name, role, range, payout and movement status. A red panel warns you about civilians.
+
+The tracking camera follows the projectile and the resulting fall. Ragdolls and dropped radios stay on the dock until the next round. The freighter, cranes, forklift, water, gulls and smoke move during play. Turn off **Harbor radio** in Settings if you prefer the dock ambience alone.
 
 ## The Harbor
 
@@ -16,7 +22,8 @@ Pick any six of the ten marked targets. Watch for moving patrols, containers tha
 | Hold Tab | Reveal bounties, even when markers are disabled |
 | R | Reload |
 | Space | Skip the bullet camera |
-| Esc or P | Pause and access settings |
+| Esc | Exit the scope first, then press again to pause |
+| P | Pause from either view and access settings |
 
 The camera defaults to hits worth at least $1,500. Settings also lets you play it on every successful mark or disable it. The timer stops during cinematics. A shot locks in the hit before the camera starts, so skipping has no effect on rewards.
 
@@ -43,4 +50,4 @@ Use Node.js and npm. The Windows build was tested with Node 26 and Chrome.
 - `npm run build` checks types, builds the site into `dist/`, and writes the portable `SniperFlow.html` at the project root.
 - `npm test` exercises the portable file in a temporary browser profile with Playwright and installed Chrome. Set `CHROME_CHANNEL=msedge` to test with Edge.
 
-The main menu and distant skyline use the two original plates described in [ART.md](ART.md). The dock, actors, vehicles, bullet, moving camera, scope, and hit detection are rendered and simulated locally. The audio uses synthesized Web Audio effects.
+The main menu and distant skyline use the two original plates described in [ART.md](ART.md). The dock, actors, vehicles, bullet, moving camera, scope, and hit detection are rendered and simulated locally. [Tevy's Casual Walker](https://tevy.dev/models/casual-walker) supplies the [CC0](https://creativecommons.org/publicdomain/zero/1.0/) rig, mesh, textures, and animation clips. The local GLB uses JPEG textures and Meshopt geometry. Role colors and equipment are applied at runtime. The game combines synthesized Web Audio effects with harbor ambience and fictional dispatch announcements generated with OpenAI Sound.
