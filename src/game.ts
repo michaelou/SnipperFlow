@@ -3,14 +3,14 @@ import {Fall} from './fall'
 import {type Contract,type Kit,equipment,objective,evaluate,progress,maps,visions} from './content'
 import {Gore,Interior,autopsy,type Autopsy,type Wound} from './gore'
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js'
-import {ambience} from './profile'
+import {ambience,cinema,radio,sound} from './audio'
 import * as T from 'three'
 import {Rifle} from './rifle'
 import {FlightLens} from './flight'
 import {world,dispose} from './world'
 import {cast,projectile,lanes,type Actor,type People} from './actors'
 import {optics} from './optics'
-import {$,cash,pad,clock,career,sound,radio,type Result} from './profile'
+import {$,cash,pad,clock,career,type Result} from './profile'
 
 const V=T.Vector3, clamp=T.MathUtils.clamp
 const origin=new V(0,20,0)
@@ -19,8 +19,11 @@ const origin=new V(0,20,0)
 // character's rest pose for clothing, bones and organs.
 type Path=Wound&{from:T.Vector3,to:T.Vector3,graze?:T.Vector3}
 type Flight={mark:Actor,point:T.Vector3,dir:T.Vector3,side:T.Vector3,elapsed:number,hit:boolean,path:Path,xray:boolean,
-  report?:Autopsy,staged?:boolean,exited?:boolean,front?:number,seat?:T.Vector3,ghost?:T.Object3D,fall?:Fall}
-const approach=1.94,dissection=3.1,aftermath=2.3
+  report?:Autopsy,staged?:boolean,exited?:boolean,front?:number,seat?:T.Vector3,ghost?:T.Object3D,fall?:Fall,beating?:boolean,landed?:boolean}
+const approach=1.94,dissection=3.1,aftermath=2.3,spin=42
+const pace=()=>[1.8,1,.62][career.duration]
+// Seconds for a sound at the mark to reach the shooter.
+const lag=(p:T.Vector3)=>origin.distanceTo(p)/343
 
 export class Game{
   private canvas=$('world') as HTMLCanvasElement
@@ -187,7 +190,8 @@ export class Game{
     this.renderer.shadowMap.needsUpdate=true
     this.port=world(this.scene,m,career.quality)
     this.rifle=new Rifle(this.port.sky,this.spec)
-    ambience(m.map,m.weather)
+    ambience(m.map,m.weather,this.spec.gun)
+    cinema.prepare(approach/pace(),spin/Math.PI/2)
     this.scene.add(this.gore.group);this.gore.clear();this.gore.level=career.gore
     this.prepare()
     for(const a of this.actors){
@@ -210,12 +214,18 @@ export class Game{
   }
   // Build the anatomy and compile its shaders before the first shot needs them.
   private prepare(){
+    this.lens.render(this.renderer,this.scene,this.camera,0)
     if(career.gore<2||this.interior)return
     this.interior=new Interior(this.people.anatomy(),this.env)
     const mark=this.actors[0],still=new V()
     const f={mark,path:{entry:still,exit:still,from:still,to:still},report:{fractures:[]}} as unknown as Flight
     this.stage(f)
-    this.renderer.compile(this.lens.closeup,this.camera)
+    // Draw it once, unseen, so the geometry is on the graphics card as well.
+    const view=this.camera.clone(),at=mark.body.position
+    view.position.set(at.x,at.y+1.2,at.z+4);view.lookAt(at.x,at.y+1,at.z);view.updateMatrixWorld()
+    this.bullet.visible=true
+    this.lens.xray(this.renderer,this.scene,view,1)
+    this.bullet.visible=false
     this.unstage(f)
   }
   private figure(f:Flight){
@@ -311,6 +321,7 @@ export class Game{
     this.stop();this.onFinish(r)
   }
   stop(){
+    cinema.end()
     if(this.flight)this.unstage(this.flight)
     this.removeGhost()
     $('autopsy').hidden=true
@@ -328,7 +339,7 @@ export class Game{
   private pause(){
     if(!this.active)return
     if(this.returnToReport){this.endFlight();return}
-    radio(false)
+    radio(false);cinema.end()
     this.paused=true;this.steady=this.scan=false
     cancelAnimationFrame(this.frame)
     this.unlock()
@@ -403,7 +414,7 @@ export class Game{
     this.setRay()
     this.ammo--;this.result.shots++
     this.cooldown=this.spec.cycle;this.bolt=true
-    sound('shot',this.spec.gun)
+    sound('shot')
     let mark:Actor|undefined,hit:T.Intersection|undefined
     for(const a of this.actors){
       if(!a.alive)continue
@@ -432,7 +443,7 @@ export class Game{
     if(mark.value>0){
       this.lastShot={...shot,ghost:clone(mark.body)}
       if(career.camera==='all'||career.camera==='valuable'&&(mark.value>=1500||path.entry.y>1.54)){
-        this.flight=this.examine(shot);sound('flight');this.notify('');return
+        this.flight=this.examine(shot);cinema.begin(approach/pace(),spin/Math.PI/2);this.notify('');return
       }
     }
     this.impact(shot)
@@ -452,7 +463,7 @@ export class Game{
     shot.mark.body.visible=false
     this.flight=this.examine({...shot,ghost})
     this.returnToReport=done
-    this.notify('');sound('flight')
+    this.notify('');cinema.begin(approach/pace(),spin/Math.PI/2,true)
     if(done){this.running=true;this.zoom=0;this.resume()}
   }
   private removeGhost(){
@@ -467,7 +478,7 @@ export class Game{
     const {from,to}=f.path,head=f.path.entry.y>1.54
     if(exit){
       this.gore.spray(to,f.dir,head?5.6:4.4,head?190:130,.5)
-      sound('splat')
+      if(this.flight)sound('splat',f.xray?.5:1)
     }else{
       this.gore.bleed((this.figure(f).mesh.material as T.Material).userData.uniforms,f.path,this.figure(f).body,!f.ghost)
       if(f.path.graze)(this.figure(f).mesh.material as T.Material).userData.uniforms.uWound.value[2].set(...f.path.graze.toArray(),.05)
@@ -479,7 +490,8 @@ export class Game{
     mark.hit(point,dir,this.port.obstacles)
     this.wound(f,false)
     if(!f.xray)this.wound(f,true)
-    sound('hit')
+    // Without the camera, the slap of the hit has to travel back.
+    sound('hit',f.xray?.52:1,this.flight?0:lag(point),this.flight?1:.5)
     const r=this.result
     if(mark.value<0){
       this.streak=0;r.civilians++;r.score+=mark.value
@@ -497,6 +509,7 @@ export class Game{
     this.notify(mark.name+'  +'+cash(award)+(multiplier>1?'  •  '+multiplier+'× streak':''))
   }
   private endFlight(){
+    cinema.end()
     const f=this.flight,replay=f?.ghost
     if(f){
       this.unstage(f)
@@ -513,13 +526,14 @@ export class Game{
   }
   private chase(dt:number){
     const f=this.flight!
-    dt*=[1.8,1,.62][career.duration]
+    dt*=pace()
     f.elapsed+=dt
     const u=Math.min(1,f.elapsed/approach)
     if(f.xray&&u===1&&f.elapsed<approach+dissection){this.dissect(f,(f.elapsed-approach)/dissection,dt);return}
     if(f.staged){
       // Cut to the wide shot as the slowed spray returns to full speed.
       this.unstage(f)
+      cinema.release(lag(f.point))
       this.gore.spray(f.path.to,f.dir,4.6,120,.5)
     }
     const progress=.02+.98*(1-(1-u)**1.4)
@@ -527,7 +541,7 @@ export class Game{
     const c=this.camera
     this.bullet.position.copy(pos)
     this.bullet.quaternion.setFromUnitVectors(new V(0,0,-1),f.dir)
-    this.bullet.rotateZ(u*42)
+    this.bullet.rotateZ(u*spin)
     const angle=this.result.shots%2?1:-1
     this.bullet.visible=u<1
     const swing=Math.sin(u*Math.PI)
@@ -553,6 +567,7 @@ export class Game{
       c.position.y+=pan*.47
       c.position.x+=Math.sin(pan*90)*this.shake*.055*(1-pan)**5
       const hips=(f.ghost??f.mark.body).getObjectByName('chest')!.getWorldPosition(new V())
+      if(hips.y<.5&&!f.landed){f.landed=true;sound('drop',.86)}
       if(career.gore){
         // Low, close seat with a clear view of the exit side.
         f.seat??=this.seat(f,hips,angle)
@@ -586,8 +601,9 @@ export class Game{
     if(f.ghost){
       f.fall=new Fall(f.ghost,f.point,f.dir,0,new T.Object3D(),this.port.obstacles)
       this.wound(f,false);if(!f.xray)this.wound(f,true)
-      sound('hit')
+      sound('hit',f.xray?.52:1)
     }else this.impact(f)
+    if(!f.xray)cinema.release(lag(f.point))
     f.hit=true
   }
   // Follow the round through the body with time almost stopped.
@@ -596,7 +612,7 @@ export class Game{
     const u=this.interior!.uniforms,c=this.camera,ease=(x:number)=>1-(1-x)**2
     const turn=this.result.shots%2?1:-1,head=entry.y>1.54
     if(!f.staged){
-      this.stage(f);sound('pulse');f.front=-1
+      this.stage(f);cinema.enter(dissection/pace());f.front=-1
       // Express the camera's side of the body in the rest pose.
       const name=head?'head':entry.y>.95?'chest':'hips',bone=this.figure(f).body.getObjectByName(name)!
       const side=f.side.clone().multiplyScalar(turn).transformDirection(bone.matrixWorld.clone().invert()).transformDirection(this.people.tailor.boneAt(name))
@@ -620,12 +636,15 @@ export class Game{
       ;(this.trail.material as T.MeshBasicMaterial).opacity=.5*(1-T.MathUtils.smoothstep(s,.78,.95))
     }
     const heart=r.organs.includes('Heart')&&front>.02
-    u.uBeat.value=heart?0:Math.max(0,Math.sin(f.elapsed*7.4))**6
+    const beat=heart?0:Math.max(0,Math.sin(f.elapsed*7.4))**6
+    u.uBeat.value=beat
+    if(beat>.2&&!f.beating)sound('heart',.9)
+    f.beating=beat>.2
     u.uFront.value=front
     if(!f.hit&&travel>-.012)this.strike(f)
     for(const at of r.fractures)if(front>=at&&f.front!<at){
       const p=from.clone().addScaledVector(f.dir,at/body*length)
-      this.gore.splinter(p,f.dir,1.9,13);this.gore.spray(p,f.dir,1.5,14,.6);sound('crack')
+      this.gore.splinter(p,f.dir,1.9,13);this.gore.spray(p,f.dir,1.5,14,.6);sound('crack',.55+Math.random()*.15)
     }
     f.front=front
     if(!f.exited&&travel>length){f.exited=true;this.wound(f,true)}

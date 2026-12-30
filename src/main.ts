@@ -4,7 +4,8 @@ import {type Contract,type Kit,campaign,maps,skies,gates,weather,defaults,diffic
 import {pad,level,settle,awards,decode,restore,storageIssue,exportSave} from './profile'
 import './style.css'
 import {createIcons,createElement, Scan,Layers,Trophy,Banknote,Volume2,VolumeX,Maximize,Minimize,Crosshair,ChevronsRight,Map,ChartNoAxesColumn,Settings,MapPin,ChevronRight,X} from 'lucide'
-import {$,career as c,initSound,sound,radio,save,cash,clock,accuracy,type Result} from './profile'
+import {initSound,sound,radio} from './audio'
+import {$,career as c,save,cash,clock,accuracy,type Result} from './profile'
 import {Game} from './game'
 import {loadPeople} from './actors'
 
