@@ -1,3 +1,5 @@
+import type {equipment} from './content'
+import {dispose} from './world'
 import * as T from 'three'
 import {Model} from './model'
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
@@ -38,7 +40,10 @@ export class Rifle{
   private flash=new T.Mesh(new T.SphereGeometry(1,16,12),new T.MeshBasicMaterial({color:0xffe6a3}))
 
   private motion=new T.Vector2()
-  constructor(sky:T.Texture){
+  private left=new Model()
+  constructor(sky:T.Texture,private spec:ReturnType<typeof equipment>){
+    const {gun,color:olive,capacity,bipod}=spec
+    const metalFinish=metal.clone()
     const m=this.gun
     const canvas=document.createElement('canvas')
     canvas.width=canvas.height=256
@@ -51,20 +56,43 @@ export class Rifle{
     const finish=new T.CanvasTexture(canvas)
     finish.wrapS=finish.wrapT=T.RepeatWrapping
     finish.repeat.set(3,1)
-    metal.map=finish;metal.bumpMap=finish;metal.bumpScale=.00025
+    metalFinish.map=finish;metalFinish.bumpMap=finish;metalFinish.bumpScale=.00025
     this.scene.add(m,new T.HemisphereLight(0xffefd7,0xb4b5c5,1.28))
     const sun=new T.DirectionalLight(0xffb05a,4.4)
     sun.position.set(.5,.75,-1)
     const rim=new T.DirectionalLight(0xacc5de,1.3)
     rim.position.set(-1,.4,.4)
     this.scene.add(sun,rim)
-    m.box(0,-.038,-.18,.093,.092,.73,olive,round)
-    m.box(0,-.053,.176,.108,.122,.27,0x514c3c,round)
+    const length=[.73,.63,.74,.77,.81,.76,.87,.8][gun]
+    m.box(0,-.038,.18-length/2,.093,.092,length,olive,round,metalFinish)
+    m.part(0,-.123,.042,.076,.166,.074,olive,round)(-.33)
+    m.box(0,-.134,-.045,.028,.012,.157,steel,round)
+    m.box(0,-.103,-.113,.022,.071,.013,steel,round)
+    m.box(0,-.045,.32,.11,.152,.025,rubber,round)
+    if([1,2,5,7].includes(gun)){
+      for(const y of [-.03,-.104])m.box(0,y,.19,.075,.025,.25,olive,round)
+      m.box(0,-.065,.284,.081,.11,.04,olive)
+    }else
+    m.box(0,-.053,.176,.108,.122,.27,olive,round)
     m.box(0,-.005,.177,.084,.056,.216,rubber,round)
     m.box(0,-.004,-.128,.074,.071,.38,steel,round,metal)
     m.box(0,.034,-.154,.06,.02,.287,rubber)
     for(let i=0;i<26;i++)m.box(0,.044,-.016-i*.011,.07,.009,.006,edge)
-    tube(m,-.564,.035,.56,steel)
+    tube(m,-.564,gun>5?.056:.035,.56,steel)
+    if(gun===6){
+      m.box(0,0,-.893,.134,.093,.146,steel,round)
+      for(let i=0;i<3;i++)m.box(0,0,-.85-i*.042,.136,.061,.023,0x131618)
+    }
+    if([2,5,7].includes(gun))tube(m,-.59,.094,.27,olive)
+    if(gun===1||gun===4)tube(m,-.827,.081,.213,steel)
+    if(gun>2)for(let i=0;i<14;i++)m.box(0,.026,-.4-i*.015,.083,.012,.008,edge)
+    for(const s of [-1,1]){
+      if(gun===2||gun===5||gun===6)m.box(.048*s,-.013,-.492,.014,.046,.255,rubber,round)
+      if(bipod||gun>5){
+        m.beam([s*.041,-.052,-.558],[s*.14,-.207,-.693],.019,steel)
+        m.box(s*.14,-.209,-.693,.043,.023,.056,rubber,round)
+      }
+    }
     tube(m,-.78,.039,.037,edge)
     tube(m,-.867,.054,.13,rubber)
     for(let i=0;i<5;i++){
@@ -143,14 +171,26 @@ export class Rifle{
     const markings=new T.Mesh(new T.CylinderGeometry(.0335,.0335,.013,64,1,true),
       new T.MeshBasicMaterial({map:new T.CanvasTexture(numbers),transparent:true}))
     markings.position.set(0,.162,-.16);m.add(markings)
-    const left=new Model()
+    const left=this.left
     hand(left,true);left.position.set(-.026,-.082,-.434)
     hand(this.right,false)
     this.flare.position.z=-.968
     this.flash.position.z=-.96
     this.flash.scale.set(.045,.044,.125)
     m.add(this.bolt.bake(false),this.magazine.bake(false),left,this.right,this.flash,this.flare)
+    this.magazine.scale.y=.8+capacity*.047
     m.bake(false)
+  }
+  dispose(){dispose(this.scene)}
+  inspect(renderer:T.WebGLRenderer,angle:number){
+    this.left.visible=this.right.visible=this.flash.visible=false
+    this.magazine.position.set(0,-.104,-.205)
+    this.camera.aspect=renderer.domElement.width/renderer.domElement.height
+    this.camera.updateProjectionMatrix()
+    this.gun.rotation.set(.02,angle,0,'YXZ')
+    this.gun.position.set(0,0,-Math.max(.91,1.53/this.camera.aspect))
+    this.gun.translateZ(.31)
+    renderer.render(this.scene,this.camera)
   }
   render(renderer:T.WebGLRenderer,cursor:T.Vector2,t:number,dt:number,ads:number,cycle:number,reload:number){
     if(ads>=.98)return
@@ -159,11 +199,11 @@ export class Rifle{
     this.motion.lerp(new T.Vector2(cursor.x/innerWidth-.5,cursor.y/innerHeight-.5),1-Math.exp(-11*dt))
     const {x,y}=this.motion
     const movement=Math.sin(t*1.83),raise=1-ads
-    const kick=Math.max(0,cycle-.42)*5
+    const kick=Math.max(0,cycle-.42)*5*(1.55-this.spec.stability/112)
     const pull=Math.sin(Math.PI*reload)
-    const lower=Math.max(0,y-.05)*.72
+    const lower=Math.max(0,y-.025)*.77+Math.max(0,x)*.13
     const offset=.276*Math.min(1,aspect/1.65)
-    this.gun.position.set((offset+.025*x-.055*pull)*raise,-.104-(.177+lower-.002*movement-.093*pull)*raise,-.074-(.479-.038*kick+.045*pull)*raise)
+    this.gun.position.set((offset+.025*x-.055*pull)*raise,-.104-(.194+lower-.002*movement-.093*pull)*raise,-.074-(.479-.038*kick+.045*pull)*raise)
     this.gun.rotation.set((.022+.004*movement-.09*y+.083*kick+.18*pull)*raise,(.21-.2*x+.025*pull)*raise,(-.07+.52*pull)*raise,'YXZ')
     const bolt=Math.max(0,Math.sin(Math.PI*T.MathUtils.clamp((.55-cycle)/.52,0,1)))
     this.bolt.rotation.z=-.43+1.23*Math.min(1,bolt*1.8)

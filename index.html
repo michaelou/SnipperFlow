@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
   <meta name="theme-color" content="#121313">
-  <title>Sniper Flow • The Harbor</title>
+  <title>Sniper Flow • Black Tide</title>
   <link rel="icon" href="data:,">
 </head>
 <body>
@@ -29,18 +29,21 @@
     <section class="primary">
       <h1>SNIPER <span>FLOW</span></h1>
       <nav aria-label="Main menu">
-        <button id="play" class="accent"><i data-lucide="crosshair"></i>Play<i data-lucide="chevrons-right"></i></button>
-        <button id="missions"><i data-lucide="map"></i>Missions</button>
+        <button id="play" class="accent"><i data-lucide="crosshair"></i>Free Hunt<i data-lucide="chevrons-right"></i></button>
+        <button id="missions"><i data-lucide="map"></i>Campaign</button>
+        <button id="contracts"><i data-lucide="scan"></i>Contracts</button>
         <button id="armory"><svg viewBox="0 0 32 24" stroke="none" fill="currentColor"><path d="M0 12h6l3-3h4V7h-3V4h3v.8h5V4h4v3h-5v2h7v1h6V9h2v3h-8v1h-6l1 5h-4l-1-5h-2l-1 5H8l1-5H7l-6 4H0zM14 7v2h2V7z" fill-rule="evenodd"/></svg>Armory</button>
+        <button id="loadouts"><i data-lucide="layers"></i>Loadouts</button>
+        <button id="awards"><i data-lucide="trophy"></i>Achievements</button>
         <button id="stats"><i data-lucide="chart-no-axes-column"></i>Statistics</button>
         <button id="settings"><i data-lucide="settings"></i>Settings</button>
       </nav>
     </section>
-    <footer>
+    <div id="storage" role="status"></div><footer>
       <div class="keys"><kbd>↑</kbd><kbd>↓</kbd> Navigate <kbd>Enter</kbd> Select</div>
       <button id="location" title="Choose mission">
         <i data-lucide="map-pin"></i>
-        <div><small>Current mission</small><strong>The Harbor</strong></div>
+        <div><small>Free Hunt</small><strong>The Harbor</strong></div>
         <i data-lucide="chevron-right"></i>
       </button>
     </footer>

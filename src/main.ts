@@ -1,10 +1,14 @@
+import {WebGLRenderer,Texture} from 'three'
+import {Rifle} from './rifle'
+import {type Contract,type Kit,campaign,maps,skies,gates,weather,defaults,difficulties,modes,identities,classes,aliases,files,bounties,upgrades,equipment,rifles,objective,quick,daily,stars} from './content'
+import {pad,level,settle,awards,decode,restore,storageIssue,exportSave} from './profile'
 import './style.css'
-import {createIcons,createElement, Banknote,Volume2,VolumeX,Maximize,Minimize,Crosshair,ChevronsRight,Map,ChartNoAxesColumn,Settings,MapPin,ChevronRight,X} from 'lucide'
+import {createIcons,createElement, Scan,Layers,Trophy,Banknote,Volume2,VolumeX,Maximize,Minimize,Crosshair,ChevronsRight,Map,ChartNoAxesColumn,Settings,MapPin,ChevronRight,X} from 'lucide'
 import {$,career as c,initSound,sound,radio,save,cash,clock,accuracy,type Result} from './profile'
 import {Game} from './game'
 import {loadPeople} from './actors'
 
-createIcons({icons:{Banknote,Volume2,Maximize,Crosshair,ChevronsRight,Map,ChartNoAxesColumn,Settings,MapPin,ChevronRight}})
+createIcons({icons:{Scan,Layers,Trophy,Banknote,Volume2,Maximize,Crosshair,ChevronsRight,Map,ChartNoAxesColumn,Settings,MapPin,ChevronRight}})
 save()
 const dust=$('dust')
 for(let i=0;i<60;i++){
@@ -48,22 +52,50 @@ $('full').onclick=async()=>{
   try{
     if(document.fullscreenElement)await document.exitFullscreen()
     else await document.documentElement.requestFullscreen()
-  }catch{panel('Fullscreen','Display','<p>Press F11 to use your browser’s fullscreen mode.</p>')}
+  }catch{panel('Fullscreen','Display','<p>Press F11 to use your browser&#39;s fullscreen mode.</p>')}
 }
 document.onfullscreenchange=()=>{
   $('full').replaceChildren(createElement(document.fullscreenElement?Minimize:Maximize))
   $('full').title=document.fullscreenElement?'Exit fullscreen':'Fullscreen'
   $('full').setAttribute('aria-label',$('full').title)
 }
-function settings(back=()=>dialog.close()){
+
+const options=(id:string,title:string,list:readonly (string|number)[],n:number,limit=list.length-1)=>
+  '<label class="row">'+title+'<select id="'+id+'">'+list.map((name,i)=>'<option value="'+i+'" '+(n===i?'selected ':'')+(i>limit?'disabled':'')+'>'+name+'</option>').join('')+'</select></label>'
+const value=(id:string)=>+($(id) as HTMLSelectElement).value
+const rating=(n:number)=>'★'.repeat(n)+'☆'.repeat(3-n)
+const group=(html:string)=>'<div class="flex">'+html+'</div>'
+const each=(key:string,fn:(i:number)=>void)=>$('panel').querySelectorAll<HTMLButtonElement>('[data-'+key+']').forEach(el=>el.onclick=()=>fn(+el.dataset[key]!))
+function refresh(){
+  save()
+  const image=$('photo') as HTMLImageElement
+  if(image.dataset.region!==String(c.map)){
+    image.dataset.region=String(c.map)
+    if(c.map)image.src=skies[c.map]
+    else if(image.dataset.original)image.src=image.dataset.original
+  }
+  $('location').querySelector('small')!.textContent=equipment(c).name+'  /  '+weather[c.climate]+'  /  '+difficulties[c.difficulty]
+  $('location').querySelector('strong')!.textContent=maps[c.map]
+}
+$('photo').dataset.original=($('photo') as HTMLImageElement).src
+refresh()
+function settings(back=()=>dialog.close(),inGame=false){
   panel('Settings','Preferences',`
     <label class="row">Slow motion<select id="camera">
     <option value="all">Every hit</option><option value="valuable">High value only</option><option value="off">Off</option></select></label>
     <p>High value triggers the bullet camera on bounties worth $1,500 or more. Press Space to skip.</p>
+    <div class="wide split"><div>
+    ${options('duration','Duration',['Short','Normal','Extended'],c.duration)}
+    ${options('angle','Camera angle',['Auto','Tracking','Side','Overhead','Impact'],c.angle)}
+    ${options('shake','Camera shake',['Off','Low','High'],c.shake)}
+    ${options('quality','Graphics',['Low','Medium','High','Ultra'],c.quality)}
+    </div><div>
     <label class="row">Scope sensitivity<input type="range" min="25" max="200" value="${c.sensitivity}" id="sensitivity"></label>
     <label class="row">Sound volume<input type="range" min="0" max="100" value="${c.muted?0:c.volume}" id="volume"></label>
-    <label class="row">Harbor radio<input type="checkbox" id="radio" ${c.radio?'checked':''}></label>
+    <label class="row">Radio chatter<input type="checkbox" id="radio" ${c.radio?'checked':''}></label>
     <label class="row">Target markers<input type="checkbox" id="assist" ${c.assist?'checked':''}></label>
+    </div></div>
+    ${inGame?'<p>Shadow quality changes next round.</p>':group(action('export','Export save',false)+action('import','Import save',false))+'<input type="file" id="file" accept=".json" hidden><p id="transfer"></p>'}
     `+action('done','Done'),back)
   const camera=$('camera') as HTMLSelectElement
   camera.value=c.camera
@@ -78,69 +110,213 @@ function settings(back=()=>dialog.close()){
       save()
     }
   }
+  for(const key of ['duration','angle','shake','quality'] as const)$(key).onchange=()=>{c[key]=value(key);save()}
   $('done').onclick=back
+  if(inGame)return
+  $('transfer').textContent=storageIssue||'Saves stay in this browser. Export before moving to another browser or website.'
+  $('export').onclick=()=>{
+    const link=document.createElement('a')
+    link.href=URL.createObjectURL(new Blob([exportSave()],{type:'application/json'}))
+    link.download='SniperFlow-v3.json';link.click()
+    setTimeout(()=>URL.revokeObjectURL(link.href),3000)
+  }
+  const file=$('file') as HTMLInputElement
+  $('import').onclick=()=>file.click()
+  file.onchange=async()=>{
+    const f=file.files?.[0]
+    if(!f)return
+    file.value=''
+    try{
+      if(f.size>100000)throw Error()
+      const p=decode(JSON.parse(await f.text()))
+      if(!confirm('Replace this profile with '+cash(p.cash)+' and '+p.kills+' marks?'))return
+      restore(p);refresh();audioUI();initSound();settings()
+      $('transfer').textContent='Save restored.'
+    }catch{$('transfer').textContent='Import failed. Check the save file and browser storage. Your profile is unchanged.'}
+  }
 }
 $('settings').onclick=()=>settings()
-$('stats').onclick=()=>panel('Statistics','Career record',
-  row('Contracts completed',c.wins+' / '+c.missions)+row('Targets eliminated',c.kills)+row('Shots fired',c.shots)+
+
+$('stats').onclick=()=>panel('Statistics','Career  /  '+c.xp.toLocaleString()+' XP',
+  '<div class="wide split"><div>'+row('Contracts completed',c.wins+' / '+c.missions)+row('Targets eliminated',c.kills)+row('Shots fired',c.shots)+
   row('Accuracy',accuracy(c))+row('Civilians hit',c.civilians)+row('Best payout',cash(c.best))+row('Total earned',cash(c.total))+
-  '<p>Earn a level every ten confirmed targets.</p>')
-function armory(){
-  const gear:[string,string,string,number][]=[
-    ['stock','Adjustable stock','Reduce scope sway by 50%.',1500],
-    ['mag','Extended magazine','Carry 10 rounds per magazine.',3000],
-    ['optic','Long-range optic','Increase maximum zoom from 12× to 18×.',4500],
-    ['bolt','Lightweight bolt','Reload twice as fast.',2000]
-  ]
-  panel('Armory','Balance &nbsp; '+cash(c.cash),row('Equipped rifle','M24')+gear.map(([id,name,desc,price])=>
-    '<button class="choice" id="'+id+'" '+(c.gear.includes(id)||price>c.cash?'disabled':'')+'><div>'+name+'<p>'+desc+'</p></div><span>'+
-    (c.gear.includes(id)?'Equipped':cash(price))+'</span></button>').join('')+'<p>Select an upgrade to buy and equip it permanently.</p>')
-  for(const [id,,,price] of gear)$(id).onclick=()=>{c.gear.push(id);c.cash-=price;save();armory()}
+  row('Best streak',c.streak)+row('Range record',c.rangeBest?c.rangeBest+' shots':'—')+'</div><div><small>Location records</small>'+
+  maps.map((name,i)=>row(name,cash(c.mapBest[i]))).join('')+row('Daily wins',c.dailies)+row('Perfect missions',c.perfect)+'</div></div>')
+$('awards').onclick=()=>{
+  const list=awards()
+  panel('Achievements',list.filter(x=>x[1]).length+' of 30 earned','<div class="wide tiles">'+list.map(([name,ok,desc])=>
+    '<div class="record '+(ok?'complete':'')+'"><small>'+(ok?'★ Earned':'☆ Locked')+'</small><b>'+name+'</b><p>'+desc+'</p></div>').join('')+'</div>')
 }
-$('armory').onclick=armory
-function missions(){
-  panel('The Harbor','Missions &nbsp; / &nbsp; 01',`
-    <p>Choose six of ten marks. Guard bounties start at $250. The elite pays $5,000. Avoid dockworkers in yellow helmets or lose $2,000 each.</p>
-    <p>Moving marks earn 30% more, distant ones 25%. Chain hits for up to 2× and land all six without a miss for a 50% bonus.</p>
-    <button class="choice" id="relaxed"><div>Free hunt<p>Take your time. No deadline.</p></div><span>${c.timed?'':'Selected'}</span></button>
-    <button class="choice" id="timed"><div>Against the clock<p>Finish in three minutes for 25% extra.</p></div><span>${c.timed?'Selected':''}</span></button>
-    `+action('start','Play'))
-  $('relaxed').onclick=$('timed').onclick=e=>{
-    c.timed=(e.currentTarget as HTMLElement).id==='timed'
-    $('location').querySelector('small')!.textContent=c.timed?'Timed mission':'Current mission'
-    save();missions()
+const face=(i:number)=>'<i class="face" style="background-position:'+i%5*25+'% '+(i<5?0:100)+'%"></i>'
+function dossier(i:number){
+  return '<div class="dossier">'+face(i)+'<div><small>'+classes[i]+' / '+cash(bounties[i])+'</small><br>'+identities[i]+' “'+aliases[i]+'”<p>'+files[i]+'</p></div></div>'
+}
+function filesPanel(back:()=>void){
+  panel('Dossiers','Black Tide  /  10 persons of interest','<div class="wide split">'+identities.map((_,i)=>dossier(i)).join('')+'</div>'+action('back','Back'),back)
+  $('back').onclick=back
+}
+let loadedTiles=false
+function mapTiles(map:number){
+  if(!loadedTiles){
+    skies.forEach((url,i)=>dialog.style.setProperty('--map'+i,'url('+url+')'))
+    loadedTiles=true
   }
-  $('start').onclick=start
+  return '<div class="tiles">'+maps.map((name,i)=>'<button data-map="'+i+'" class="tile '+(map===i?'selected':'')+'" style="background-image:linear-gradient(0deg,#000d,#1115),var(--map'+i+')"><b>'+name+'</b><small>'+
+    (gates[i]>level()?'Level '+gates[i]:c.ratings.slice(i*5,i*5+5).reduce((a,b)=>a+b,0)+' / 15 ★')+'</small></button>').join('')+'</div>'
 }
-if(c.timed)$('location').querySelector('small')!.textContent='Timed mission'
-$('missions').onclick=$('location').onclick=missions
+function campaignPanel(map=Math.floor(Math.max(0,c.ratings.findIndex(x=>!x))/5)){
+  const open=gates[map]<=level()
+  panel('Campaign','Black Tide  /  '+c.ratings.filter(Boolean).length+' of 30 complete',
+    '<div class="wide">'+mapTiles(map)+'<small>'+maps[map]+'  /  '+difficulties[campaign[map*5].difficulty]+'</small>'+
+    (open?'':'<p>Unlock at level '+gates[map]+'. Free Hunt and daily contracts also earn XP.</p>')+
+    campaign.slice(map*5,map*5+5).map((m,j)=>{
+      const i=m.index!,earned=c.ratings[i]
+      return '<button class="choice" data-mission="'+i+'" '+(!open||j&&!c.ratings[i-1]?'disabled':'')+'><div>'+pad(i+1)+'　'+m.name+
+        '<p>'+weather[m.weather]+' • '+objective(m)+'</p></div><span>'+rating(earned)+'　'+(earned?'Best '+cash(c.records[i]):'+'+cash(m.fee))+'</span></button>'
+    }).join('')+'<p>Earn stars for completion, protecting civilians and perfect accuracy. Each contract pays its bonus once.</p></div>'+action('files','View dossiers',false))
+  each('map',campaignPanel)
+  each('mission',i=>brief(campaign[i],()=>campaignPanel(map)))
+  $('files').onclick=()=>filesPanel(()=>campaignPanel(map))
+}
+const rules=[
+  'Stationary marks and minimal sway.',
+  'Walking patrols, full marker assistance.',
+  'Faster patrols. Only half the marks have automatic markers.',
+  'Fast patrols. Use Tab or scope identification.',
+  'Fastest patrols. Scope identification only. Ten rounds maximum.'
+]
+function brief(m:Contract,back:()=>void){
+  panel(m.name,maps[m.map]+' / '+weather[m.weather],(m.wanted!==undefined?dossier(m.wanted):'')+
+    row(modes[m.mode],difficulties[m.difficulty])+'<p>'+objective(m)+'. '+rules[m.difficulty]+'</p>'+
+    row('First completion',m.daily===c.daily||m.index!==undefined&&c.ratings[m.index]?'Paid':cash(m.fee))+
+    action('start','Deploy  /  '+equipment(c).name)+action('back','Back',false),back)
+  $('back').onclick=back;$('start').onclick=()=>start(m)
+}
+let wanted=9
+function contracts(map=c.map){
+  const m=quick(map,c.mode,c.climate,c.difficulty,wanted),day=daily(),available=gates[map]<=level()
+  panel('Contracts','Custom operation  /  Level '+level(),'<div class="wide">'+mapTiles(map)+'<div class="split"><div>'+
+    options('mode','Operation',modes,c.mode)+options('climate','Weather',weather,c.climate)+options('difficulty','Difficulty',difficulties,c.difficulty)+
+    (c.mode===2?options('wanted','Mark',identities,wanted):'')+
+    '<p>'+objective(m)+'. '+rules[c.difficulty]+'</p>'+
+    (available?action('start','Deploy  /  '+(100+c.difficulty*20)+'% cash & XP'):row('Locked','Level '+gates[map]))+
+    '</div><div class="record"><small>Daily contract  /  '+(day.daily===c.daily?'Paid':cash(day.fee))+'</small><h3>'+maps[day.map]+'  /  '+modes[day.mode]+'</h3><p>'+objective(day)+'. New assignment at midnight UTC.</p>'+
+    action('daily','Review daily',false)+action('files','View dossiers',false)+'</div></div></div>')
+  each('map',i=>{
+    if(gates[i]<=level()){c.map=i;c.climate=defaults[i];refresh()}
+    contracts(i)
+  })
+  for(const key of ['mode','climate','difficulty'] as const)$(key).onchange=()=>{
+    c[key]=value(key);c.timed=c.mode===3;refresh();contracts(map)
+  }
+  if(c.mode===2)$('wanted').onchange=()=>{wanted=value('wanted');contracts(map)}
+  $('daily').onclick=()=>brief(day,()=>contracts(map))
+  $('files').onclick=()=>filesPanel(()=>contracts(map))
+  if(available)$('start').onclick=()=>start(m)
+}
+$('missions').onclick=()=>campaignPanel()
+$('location').onclick=$('contracts').onclick=()=>contracts()
+
+let preview:WebGLRenderer|undefined,model:Rifle|undefined,rotation=1.27
+const reflection=new Texture()
+function armory(gun=c.gun){
+  const k={gun,tiers:c.tiers},spec=equipment(k),price=rifles[gun][1],owned=c.owned.includes(gun)
+  const meter=(title:string,n:number)=>'<div>'+title+' '+n+'<progress max="115" value="'+n+'"></progress></div>'
+  const scroll=dialog.open?dialog.scrollTop:0
+  panel('Armory',cash(c.cash)+' available  /  '+c.owned.length+' of 8 owned',
+    '<div class="wide split"><div><div id="display"><small>Drag to rotate</small></div><div id="rack">'+
+    rifles.map(([name,price],i)=>'<button data-gun="'+i+'" class="chip '+(i===gun?'selected':'')+'">'+name+'<small>'+
+      (i===c.gun?'Equipped':c.owned.includes(i)?'Owned':cash(price))+'</small></button>').join('')+'</div>'+
+    group(action('equip',owned?(c.gun===gun?'Equipped':'Equip'):'Buy '+cash(price))+action('range','Test at range',false))+
+    '<div class="skills">'+meter('Precision',spec.accuracy)+meter('Speed',spec.rate)+meter('Stability',spec.stability)+'</div>'+
+    row(spec.name+'  /  '+c.mastery[gun]+' marks',spec.capacity+' rounds • '+spec.reload.toFixed(2)+'s reload')+
+    '</div><div><small>Shared upgrades  /  '+c.purchased.reduce((a,b)=>a+b,0)+' of '+upgrades.reduce((sum,u)=>sum+u[2].length-1,0)+'</small>'+
+    upgrades.map(([name,desc,values,base,suffix],i)=>{
+      const n=c.purchased[i],next=values[n+1],cost=base*(n+1)
+      return '<button class="choice" data-up="'+i+'" '+(next===undefined||cost>c.cash?'disabled':'')+'><div>'+name+'　'+n+' / '+(values.length-1)+
+        '<p>'+desc+'　'+values[n]+suffix+(next===undefined?'':' → '+next+suffix)+'</p></div><span>'+(next===undefined?'Max':cash(cost))+'</span></button>'
+    }).join('')+action('kits','Configure loadouts',false)+'</div></div>')
+  dialog.scrollTop=scroll
+  const buy=$('equip') as HTMLButtonElement
+  buy.disabled=gun===c.gun||!owned&&price>c.cash
+  buy.onclick=()=>{
+    if(!owned){c.cash-=price;c.owned.push(gun)}
+    c.gun=gun;refresh();armory(gun)
+  }
+  $('kits').onclick=loadouts
+  $('range').onclick=()=>start({...quick(2,0,0,0),range:true,goal:10,name:'Practice range'},k)
+  each('gun',armory)
+  each('up',i=>{
+    c.cash-=upgrades[i][3]*(c.purchased[i]+1)
+    c.tiers[i]=++c.purchased[i];refresh();armory(gun)
+  })
+  const box=$('display')
+  try{
+    preview??=new WebGLRenderer({antialias:true,alpha:true,preserveDrawingBuffer:true})
+    const canvas=preview.domElement
+    box.prepend(canvas)
+    preview.setPixelRatio(Math.min(2,devicePixelRatio))
+    preview.setSize(box.clientWidth,180,false)
+    model?.dispose();model=new Rifle(reflection,spec)
+    const draw=()=>model!.inspect(preview!,rotation)
+    canvas.onpointerdown=e=>canvas.setPointerCapture(e.pointerId)
+    canvas.onpointermove=e=>{if(canvas.hasPointerCapture(e.pointerId)){rotation+=e.movementX*.015;draw()}}
+    draw()
+  }catch{box.textContent='3D preview unavailable'}
+}
+$('armory').onclick=()=>armory()
+function loadouts(){
+  panel('Loadouts',equipment(c).name+' / Active configuration','<div class="wide split"><div>'+
+    upgrades.map(([name,,values,,suffix],i)=>options('tier'+i,name,values.map(v=>v+suffix),c.tiers[i],c.purchased[i])).join('')+'</div><div>'+
+    c.slots.map((slot,i)=>'<div class="record"><small>Preset 0'+(i+1)+'</small><b>'+(slot?equipment(slot).name+' • '+equipment(slot).zoom+'× • '+equipment(slot).capacity+' rounds':'Empty')+'</b>'+
+      group('<button data-save="'+i+'" class="action">'+(slot?'Replace':'Save')+'</button>'+(slot?'<button data-use="'+i+'" class="action accent">Equip</button>':''))+'</div>').join('')+
+    '<p>Changes apply immediately. Each preset stores the rifle and all ten settings.</p>'+action('shop','Armory',false)+'</div></div>')
+  upgrades.forEach((_,i)=>$('tier'+i).onchange=()=>{c.tiers[i]=value('tier'+i);refresh()})
+  each('save',i=>{c.slots[i]={gun:c.gun,tiers:[...c.tiers]};save();loadouts()})
+  each('use',i=>{const slot=c.slots[i]!;c.gun=slot.gun;c.tiers=[...slot.tiers];refresh();loadouts()})
+  $('shop').onclick=()=>armory()
+}
+$('loadouts').onclick=loadouts
+let mission:Contract,kit:Kit
 function home(){
   game?.stop()
   dialog.close()
   $('home').hidden=false
   $('game').hidden=true
+  refresh()
 }
 function pause(){
   const resume=()=>{dialog.close();game!.resume()}
-  panel('Paused','The Harbor','<p>Right-click or press Q to toggle the scope. Esc leaves the scope first. Hold the reticle over a person to identify them. Scroll to zoom, hold Shift to steady your aim and left-click to fire. Press R to reload and hold Tab to locate marks.</p>'+
-    action('resume','Resume')+action('options','Settings',false)+action('exit','Abandon mission',false),resume)
+  panel('Paused',maps[mission.map]+' / '+mission.name,'<p>'+objective(mission)+'. '+rules[mission.difficulty]+'</p>'+
+    '<p>Right-click or press Q to toggle the scope. Esc leaves the scope first. Hold over a person to identify them. Scroll to zoom, hold Shift to steady, left-click to fire, R to reload and V to replay. Orange helmets indicate civilians.</p>'+
+    action('resume','Resume')+(mission.mode===6?action('bank','Bank hunt',false):'')+action('options','Settings',false)+action('exit','Abandon mission',false),resume)
   $('resume').onclick=resume
-  $('options').onclick=()=>settings(pause)
+  if(mission.mode===6)$('bank').onclick=()=>game!.bank()
+  $('options').onclick=()=>settings(pause,true)
   $('exit').onclick=home
 }
 function finish(r:Result){
-  const won=r.kills===6
-  c.missions++;c.wins+=Number(won);c.shots+=r.shots;c.kills+=r.kills;c.civilians+=r.civilians
-  c.cash+=r.score;c.total+=r.score;c.best=Math.max(c.best,r.score)
+  const before=level(),{payout,xp,bonus}=settle(c,mission,r)
   save()
-  panel(won?'Mission complete':r.shots===30?'Out of ammo':'Time expired','The Harbor &nbsp; / &nbsp; '+clock(r.time),
-    row('Targets',r.kills+' / 6')+row('Accuracy',accuracy(r))+row('Best streak',r.streak)+row('Civilians hit',r.civilians)+
-    (won&&r.shots===6?row('Perfect accuracy','+50%'):'')+(won&&c.timed?row('Timed contract','+25%'):'')+row('Payout',cash(r.score))+action('again','Play again')+action('exit','Main menu',false),home)
-  $('again').onclick=start
-  $('exit').onclick=home
+  const next=mission.index===undefined?undefined:campaign[mission.index+1]
+  function report(){
+    const advance=r.won&&next&&gates[next.map]<=level()
+    panel(r.reason,mission.name+' / '+clock(r.time)+' / '+rating(stars(r)),
+      row(mission.range?'Plates':'Marks',r.kills)+row('Accuracy',accuracy(r))+
+      (mission.range?row('Practice',r.shots+' shots'):row('Best streak',r.streak)+row('Civilians hit',r.civilians)+
+        (bonus?row('First clear bonus',cash(bonus)):'')+row('Payout',cash(payout)+'  /  +'+xp+' XP')+
+        (before!==level()?row('Level up',level()):''))+
+      (advance?action('next','Next  /  '+next!.name):'')+group(action('again','Play again',!advance)+(game!.canReplay?action('replay','Replay shot',false):''))+
+      action('exit',mission.range?'Back to armory':'Main menu',false),home)
+    if(advance)$('next').onclick=()=>brief(next!,report)
+    $('again').onclick=()=>start(mission,kit)
+    if(game!.canReplay)$('replay').onclick=()=>{dialog.close();game!.replay(report)}
+    $('exit').onclick=()=>{home();if(mission.range)armory(kit.gun)}
+  }
+  report()
 }
 let starting=false
-async function start(){
+async function start(m=quick(c.map,0,c.climate,c.difficulty),loadout:Kit={gun:c.gun,tiers:[...c.tiers]}){
   if(starting)return
   starting=true
   dialog.close()
@@ -153,13 +329,14 @@ async function start(){
     }
     $('home').hidden=true
     $('game').hidden=false
-    game.start()
+    mission=m;kit=loadout
+    game.start(m,kit)
   }catch(e){
     console.error(e);home()
     panel('Unable to launch','Graphics','<p>Enable hardware acceleration and WebGL 2 in a desktop browser, then reload the game.</p>')
   }finally{starting=false;$('play').removeAttribute('aria-busy')}
 }
-$('play').onclick=start
+$('play').onclick=()=>start()
 document.addEventListener('click',e=>{if((e.target as Element).closest('button')){initSound();sound('click')}},true)
 const nav=Array.from(document.querySelectorAll('nav button')) as HTMLButtonElement[]
 window.addEventListener('keydown',e=>{
@@ -167,7 +344,7 @@ window.addEventListener('keydown',e=>{
   const i=nav.indexOf(document.activeElement as HTMLButtonElement)
   if(e.key==='ArrowDown'||e.key==='ArrowUp'){
     e.preventDefault()
-    nav[(i<0?(e.key==='ArrowUp'?4:0):i+(e.key==='ArrowUp'?4:1))%5].focus()
+    nav[(i<0?(e.key==='ArrowUp'?nav.length-1:0):i+(e.key==='ArrowUp'?nav.length-1:1))%nav.length].focus()
   }else if(e.key==='Enter'&&!(document.activeElement instanceof HTMLButtonElement)){
     e.preventDefault();start()
   }

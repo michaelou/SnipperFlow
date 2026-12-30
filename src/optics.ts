@@ -3,7 +3,7 @@ import {career,cash} from './profile'
 import type {Actor} from './actors'
 
 const gold='#ffad39'
-export function optics(ctx:CanvasRenderingContext2D,camera:T.PerspectiveCamera,actors:Actor[],point:T.Vector2,zoom:number,steady:boolean,scan:boolean,flash:number){
+export function optics(ctx:CanvasRenderingContext2D,camera:T.PerspectiveCamera,actors:Actor[],point:T.Vector2,zoom:number,steady:boolean,scan:boolean,flash:number,difficulty:number,gun:number,breath:number,rain:boolean,time:number){
   const w=innerWidth,h=innerHeight,x=point.x,y=point.y
   const rad=Math.min(w,h)*.47
   ctx.clearRect(0,0,w,h)
@@ -36,6 +36,16 @@ export function optics(ctx:CanvasRenderingContext2D,camera:T.PerspectiveCamera,a
       line(0,rad+8,0,rad+(i%5===0?16:12),1,'#8c867888')
     }
     ctx.restore()
+    if(rain){
+      for(let j=1;j<=48;j++){
+        const u=Math.sin(j*51)*rad,v=((time*13+j*73)%(2*rad))-rad
+        if(Math.hypot(u,v)>rad-8)continue
+        ctx.strokeStyle='#cbe9ff70';ctx.beginPath()
+        ctx.ellipse(x+u,y+v,1.5+j%3,3+j%5,.08,.2,3.8);ctx.stroke()
+      }
+    }
+    if(gun%3===1)ring(rad*.16,1,'#ffb05b')
+    if(gun%3===2)for(const d of [-1,1])line(x,y+3,x+d*14,y+16,2,gold)
     const ink='#0b0a09ef'
     for(const s of [-1,1]){
       const r=rad*s
@@ -51,7 +61,7 @@ export function optics(ctx:CanvasRenderingContext2D,camera:T.PerspectiveCamera,a
     }
     ring(2.2,2,'#1d0e06');ring(1,2.4,'#ff401e')
     label(zoom+'×',x-rad*.33,y+rad*.71,'white')
-    label(steady?'STEADY':'SHIFT • STEADY',x+rad*.27,y+rad*.71,steady?gold:'white')
+    label(steady?'STEADY '+breath.toFixed(1)+'s':'SHIFT • STEADY',x+rad*.27,y+rad*.71,steady?gold:'white')
   }else{
     for(const d of [-1,1]){
       for(const size of [4,2]){
@@ -73,7 +83,7 @@ export function optics(ctx:CanvasRenderingContext2D,camera:T.PerspectiveCamera,a
     const diff=Math.hypot(px-x,py-y)
     if(zoom&&diff>rad-.8*size)continue
     if(diff<Math.max(size*1.35,zoom?65:24)&&diff<best){best=diff;focus=a}
-    if((career.assist||scan)&&a.value>0){
+    if(((career.assist&&(difficulty<2||difficulty===2&&a.id<5))||scan&&difficulty<4)&&a.value>0){
       const top=py-size*.89-9
       ctx.save();ctx.translate(px,top);ctx.rotate(Math.PI/4)
       ctx.fillStyle='#100c08aa';ctx.fillRect(-5,-5,10,10)
@@ -82,7 +92,7 @@ export function optics(ctx:CanvasRenderingContext2D,camera:T.PerspectiveCamera,a
       if(scan)label(cash(a.value),px,top-25,gold)
     }
   }
-  if(focus&&!scan&&!zoom){
+  if(focus&&!scan&&!zoom&&difficulty<3){
     const value=focus.value
     const meters=Math.round(focus.body.position.distanceTo(camera.position))
     label(focus.name.toUpperCase()+'  '+cash(value)+'  •  '+meters+' M',

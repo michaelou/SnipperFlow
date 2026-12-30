@@ -1,3 +1,4 @@
+import {identities,bounties,classes} from './content'
 import * as T from 'three'
 import {GLTFLoader,type GLTF} from 'three/addons/loaders/GLTFLoader.js'
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js'
@@ -5,13 +6,8 @@ import {clone} from 'three/addons/utils/SkeletonUtils.js'
 import {Model} from './model'
 import {Fall} from './fall'
 
-const callSigns=['Dax Mercer','Oren Bell','Tomas Reed','Anton Lenz','Leo Novak','Dario Beck','Viktor Kovac','Bruno Voss','Elias Maren','Silas Kane','Port crew 04','Port crew 07','Port crew 11','Port crew 12']
+const callSigns=[...identities,'Crew 04','Crew 07','Crew 11','Crew 12']
 const V=T.Vector3
-const roles:[string,number,number][]=[
-  ['Guard',250,0x59614a],['Patrol leader',500,0x434d5b],
-  ['Arms dealer',1500,0x9e442c],['High value',3000,0xe7d9bb],
-  ['Elite',5000,0x262730],['Civilian',-2000,0xf39219]
-]
 export const lanes=[
   [-22,59,3],[-8,60,4],[9,58,4],[22,59,3],
   [-34,85,4],[-16,88,5],[-5,85,3],[13,87,5],[33,86,5],
@@ -49,6 +45,7 @@ export class Actor{
   private mesh:T.SkinnedMesh
   private fall?:Fall
   private velocity=0
+  private pace=1.08
   private gear=new Model()
   private scene:T.Scene
   private chest:T.Object3D
@@ -64,10 +61,10 @@ export class Actor{
   value:number
   speed:number
   identity:string
-  constructor(public role:number,scene:T.Scene,model:GLTF,id:number,cache:Map<number,T.BufferGeometry>){
+  constructor(public role:number,scene:T.Scene,model:GLTF,public id:number,cache:Map<number,T.BufferGeometry>){
     this.scene=scene
     this.identity=callSigns[id]
-    this.name=roles[role][0];this.value=roles[role][1]
+    this.name=classes[id]??'Civilian';this.value=bounties[id]??-2000
     this.speed=[0,1.08,.82,.96,1.52,.88][role]
     this.scale=1+(id%4)*.016
     const rig=clone(model.scene)
@@ -118,6 +115,15 @@ export class Actor{
     this.shadow.rotation.z=-.49
     scene.add(this.body,this.shadow)
   }
+  setDifficulty(index:number){
+    this.pace=[1,1.08,1.05,1.02,1][index]
+    this.speed=index===0||index<3&&this.id<3?0:(.85+this.id%4*.19)*[0,1,1.35,1.75,2.1][index]
+  }
+  thermal(enabled:boolean){
+    const material=this.mesh.material as T.MeshStandardMaterial
+    material.emissive.setHex(enabled?0xffb664:0)
+    material.fog=!enabled
+  }
   reset(lane:number[]){
     this.lane=lane;this.phase=Math.random()*6.28
     this.alive=true;this.fall=undefined
@@ -137,7 +143,7 @@ export class Actor{
     if(this.fall){this.fall.update(dt);return}
     const [x,z,r]=this.lane
     const angle=this.phase+time*this.speed/(r*1.32)
-    const lanePos=1.08*Math.sin(angle)
+    const lanePos=this.pace*Math.sin(angle)
     this.velocity=Math.abs(lanePos)>=1?0:Math.cos(angle)*this.speed*.82
     this.moving=Math.abs(this.velocity)>.12
     this.body.position.set(x+r*T.MathUtils.clamp(lanePos,-1,1),0,-z)

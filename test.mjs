@@ -6,6 +6,7 @@ const browser=await chromium.launch({channel:process.env.CHROME_CHANNEL||'chrome
 try{
   const page=await browser.newPage({viewport:{width:1366,height:768},deviceScaleFactor:.5})
   const errors=[]
+  page.on('pageerror',e=>console.error(e.message.slice(0,200)))
   page.on('pageerror',e=>errors.push(e.message))
   page.on('console',m=>{if(m.type()==='error')errors.push(m.text())})
   // Read the same orange marker coordinates a player sees. Use a fixed-width
@@ -27,7 +28,9 @@ try{
   assert.equal(await page.inputValue('#camera'),'valuable')
   await page.selectOption('#camera','all')
   await page.click('#done')
-  await page.click('#play')
+  await page.click('#contracts')
+  await page.selectOption('#difficulty','0')
+  await page.click('#start')
   await page.waitForFunction(()=>window.marks?.length===10)
   const aim=(index,button)=>page.evaluate(([index,button])=>{
     const [x,y]=window.marks[index]
@@ -98,6 +101,10 @@ try{
   const debrief=await page.innerText('#panel')
   console.log(debrief)
   assert.match(debrief,/MISSION COMPLETE/)
+  const before=await page.textContent('#wallet')
+  await page.click('#replay')
+  await page.waitForSelector('#again',{timeout:25000})
+  assert.equal(await page.textContent('#wallet'),before)
   await page.click('#again')
   await page.waitForFunction(()=>document.querySelector('#count').textContent.startsWith('00')&&window.marks?.length===10)
   await page.keyboard.press('p')
@@ -111,11 +118,11 @@ try{
   assert.equal(await page.isChecked('#radio'),false)
   await page.click('#done')
   await page.click('#armory')
-  await page.click('#stock')
-  assert.match(await page.innerText('#stock'),/EQUIPPED/)
+  await page.click('[data-up="1"]')
+  assert.match(await page.innerText('[data-up="1"]'),/1 \/ 5/)
   await page.click('#close')
-  await page.click('#missions')
-  await page.click('#timed')
+  await page.click('#contracts')
+  await page.selectOption('#mode','3')
   await page.click('#start')
   await page.waitForFunction(()=>/^0[23]:/.test(document.querySelector('#timer').textContent))
   assert.deepEqual(errors,[])

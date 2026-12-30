@@ -1,45 +1,50 @@
-# Sniper Flow 2.0
+# Sniper Flow 3.0 • Black Tide
 
-Open **SniperFlow.html** directly in desktop Chrome or Edge with WebGL 2 enabled. The portable build includes the game, character model, artwork, audio, and fonts. It works offline. A mouse and keyboard are recommended.
+[Play online](https://michaelou.github.io/SnipperFlow/) or open **SniperFlow.html** directly in desktop Chrome or Edge with WebGL 2 enabled. The portable file includes all assets and works offline. Use a mouse and keyboard.
 
-## Version 2
+## Keep your Version 2 progress
 
-The wide view shows the rifle, scope and supporting hand. Aim near a mark and right-click to raise the rifle. Hold the reticle over a person briefly for a name, role, range, payout and movement status. A red panel warns you about civilians.
+1. Open the updated **SniperFlow.html** in the same folder and browser profile you used for Version 2. Check your balance and statistics.
+2. On the first launch, the game copies the old `sniperflow.v1` browser record into `sniperflow.v3`. The original stays in place. Your earnings, statistics, timed preference, settings and purchases carry over. Every existing mark grants 50 XP, preserving one level per ten marks up to the new level cap of 50. The four Version 2 upgrades become purchased and equipped tier-one items. The new campaign starts with no stars.
+3. To transfer to a different browser, computer or the hosted game, choose **Settings → Export save** in the upgraded local game, then **Settings → Import save** at the destination. Import accepts the original Version 2 JSON as well. A valid import replaces the active profile after confirmation and saves the previous Version 3 record under `sniperflow.v3.backup`.
 
-The tracking camera follows the projectile and the resulting fall. Ragdolls and dropped radios stay on the dock until the next round. The freighter, cranes, forklift, water, gulls and smoke move during play. Turn off **Harbor radio** in Settings if you prefer the dock ambience alone.
+Progress lives in the current browser's local storage. The offline file and website maintain separate saves. Clearing browser data or closing a private session can remove progress. Keep an exported copy. If the game cannot read your old save, autosave pauses to protect it.
 
-## The Harbor
+## Play
 
-Pick any six of the ten marked targets. Watch for moving patrols, containers that block shots, and dockworkers in yellow helmets. Each civilian hit deducts $2,000 from the round, with the final payout floored at zero. Free Hunt has no time limit. Missions also offers a three-minute contract with a 25% completion bonus. Both modes give you 30 rounds.
+**Free Hunt** starts an untimed round. Choose six of ten marks. Orange helmets identify civilians. A civilian hit deducts $2,000 from the round, with the final payout floored at zero. Streaks, moving marks, distance, higher difficulties and perfect accuracy increase earnings. Pause and abandon to discard the current round.
+
+**Campaign** has five contracts per location. Finish a contract to open the next one in that location. First clears earn a cash and XP bonus. Earn one star for completion, another for protecting civilians, and another for perfect accuracy.
+
+| Location | Level | Campaign difficulty |
+| --- | ---: | --- |
+| The Harbor | 1 | Recruit |
+| Downtown | 3 | Regular |
+| Desert Outpost | 6 | Professional |
+| Alpine Base | 10 | Expert |
+| Neon District | 15 | Elite |
+| Private Island | 20 | Elite |
+
+**Contracts** lets you choose a location, difficulty, weather and mode. Bounty Hunter tracks your payout. Most Wanted names a specific person. Against the Clock has a deadline and 25% completion bonus. Silent Contract ends on the first miss or civilian hit. Perfect Shot gives one round per required mark. Endless replenishes waves and ammunition. Pause and choose **Bank hunt** to collect earnings. The daily contract changes at midnight UTC and pays its bonus once per day, even on a location you have yet to unlock.
+
+**Armory** offers eight rifles. Drag the preview to rotate it. Test any rifle on the ten-plate practice range without purchasing it. Practice has unlimited reserves and no career payout. The 34 upgrade tiers are shared between rifles. Use **Loadouts** to switch tiers, finishes, and three saved presets.
 
 | Input | Action |
 | --- | --- |
 | Mouse | Aim in the wide view or pan the scope |
-| Right click or Q | Toggle the scope at the current aim point |
+| Right click or Q | Toggle scope at the current aim point |
 | Wheel | Adjust magnification |
 | Left click | Fire |
-| Hold Shift | Steady the scope |
-| Hold Tab | Reveal bounties, even when markers are disabled |
+| Hold Shift | Steady aim until breath runs out. Release to recover |
+| Hold Tab | Reveal bounties through Expert difficulty |
 | R | Reload |
-| Space | Skip the bullet camera |
-| Esc | Exit the scope first, then press again to pause |
+| N | Cycle purchased vision modes while scoped |
+| V | Replay the last successful shot |
+| Space | Skip the cinematic |
+| Esc | Exit scope first, then press again to pause |
 | P | Pause from either view and access settings |
 
-The camera defaults to hits worth at least $1,500. Settings also lets you play it on every successful mark or disable it. The timer stops during cinematics. A shot locks in the hit before the camera starts, so skipping has no effect on rewards.
-
-### Payouts
-
-| Mark | Base bounty |
-| --- | ---: |
-| Guard | $250 |
-| Patrol leader | $500 |
-| Arms dealer | $1,500 |
-| High value | $3,000 |
-| Elite | $5,000 |
-
-Moving marks add 30% and shots beyond 105 m add 25%. A streak multiplies the third and fourth rewards by 1.5 and subsequent rewards by 2. A miss or civilian hit breaks the streak. Finish in exactly six shots to multiply the payout by 1.5.
-
-Completed or expired rounds save automatically in browser local storage. Abandoning a mission discards the current round. Use earnings in Armory for permanent upgrades. Keep using the same browser profile and file location to retain progress. Clearing site data or using a private window can remove progress.
+Hold the reticle over a person to scan for name, role, range and movement. Expert removes automatic markers. Elite also disables Tab assistance and limits ammunition. **Settings** includes slow-motion frequency, duration, camera angle, shake, graphics, scope sensitivity, audio and marker preferences. The timer stops during cinematics. Replays never award a second payout.
 
 ## Development
 
@@ -48,6 +53,6 @@ Use Node.js and npm. The Windows build was tested with Node 26 and Chrome.
 - `npm ci` installs the locked dependencies.
 - `npm run dev` starts the Vite development server.
 - `npm run build` checks types, builds the site into `dist/`, and writes the portable `SniperFlow.html` at the project root.
-- `npm test` exercises the portable file in a temporary browser profile with Playwright and installed Chrome. Set `CHROME_CHANNEL=msedge` to test with Edge.
+- `npm test` checks all 30 campaign objectives and exercises the portable file in a temporary browser profile with Playwright and installed Chrome. Set `CHROME_CHANNEL=msedge` to test with Edge.
 
-The main menu and distant skyline use the two original plates described in [ART.md](ART.md). The dock, actors, vehicles, bullet, moving camera, scope, and hit detection are rendered and simulated locally. [Tevy's Casual Walker](https://tevy.dev/models/casual-walker) supplies the [CC0](https://creativecommons.org/publicdomain/zero/1.0/) rig, mesh, textures, and animation clips. The local GLB uses JPEG textures and Meshopt geometry. Role colors and equipment are applied at runtime. The game combines synthesized Web Audio effects with harbor ambience and fictional dispatch announcements generated with OpenAI Sound.
+The main menu, panoramas and dossier portraits use the artwork described in [ART.md](ART.md). The dock, actors, vehicles, bullet, moving camera, scope, and hit detection are rendered and simulated locally. [Tevy's Casual Walker](https://tevy.dev/models/casual-walker) supplies the [CC0](https://creativecommons.org/publicdomain/zero/1.0/) rig, mesh, textures, and animation clips. The local GLB uses JPEG textures and Meshopt geometry. Role colors and equipment are applied at runtime. The game combines synthesized Web Audio effects with harbor ambience and fictional dispatch announcements generated with OpenAI Sound.
