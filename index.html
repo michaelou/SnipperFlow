@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+  <meta name="theme-color" content="#121313">
+  <title>Sniper Flow • The Harbor</title>
+  <link rel="icon" href="data:,">
+</head>
+<body>
+  <main id="home">
+    <img id="photo" src="./harbor.png" alt="">
+    <div class="shade"></div>
+    <div id="dust"></div>
+    <header>
+      <div class="profile">
+        <svg class="badge" viewBox="0 0 46 50" fill="none">
+          <path stroke="currentColor" stroke-width="2" d="M2 12 23 2l21 10v23L23 48 2 35Z"/>
+          <path fill="currentColor" d="m9 20 14-8 14 8v6l-14-8-14 8zm0 10 14-8 14 8v6l-14-8-14 8z"/>
+        </svg>
+        <div><strong id="level"></strong><div id="xp"><div></div></div></div>
+        <span class="divider"></span><i data-lucide="banknote"></i><strong id="wallet"></strong>
+      </div>
+      <div class="utilities">
+        <button id="sound" class="square" title="Mute sound" aria-label="Mute sound"><i data-lucide="volume-2"></i></button>
+        <button id="full" class="square" title="Fullscreen" aria-label="Fullscreen"><i data-lucide="maximize"></i></button>
+      </div>
+    </header>
+    <section class="primary">
+      <h1>SNIPER <span>FLOW</span></h1>
+      <nav aria-label="Main menu">
+        <button id="play" class="accent"><i data-lucide="crosshair"></i>Play<i data-lucide="chevrons-right"></i></button>
+        <button id="missions"><i data-lucide="map"></i>Missions</button>
+        <button id="armory"><svg viewBox="0 0 32 24" stroke="none" fill="currentColor"><path d="M0 12h6l3-3h4V7h-3V4h3v.8h5V4h4v3h-5v2h7v1h6V9h2v3h-8v1h-6l1 5h-4l-1-5h-2l-1 5H8l1-5H7l-6 4H0zM14 7v2h2V7z" fill-rule="evenodd"/></svg>Armory</button>
+        <button id="stats"><i data-lucide="chart-no-axes-column"></i>Statistics</button>
+        <button id="settings"><i data-lucide="settings"></i>Settings</button>
+      </nav>
+    </section>
+    <footer>
+      <div class="keys"><kbd>↑</kbd><kbd>↓</kbd> Navigate <kbd>Enter</kbd> Select</div>
+      <button id="location" title="Choose mission">
+        <i data-lucide="map-pin"></i>
+        <div><small>Current mission</small><strong>The Harbor</strong></div>
+        <i data-lucide="chevron-right"></i>
+      </button>
+    </footer>
+  </main>
+  <section id="game" hidden>
+    <canvas id="world"></canvas>
+    <canvas id="overlay"></canvas>
+    <div id="hud">
+      <div id="objective"><small>The Harbor</small><b id="count"></b><span id="timer"></span></div>
+      <div id="payout"></div>
+      <div id="ammo"></div>
+      <div id="guide"></div>
+    </div>
+    <div id="toast"></div>
+    <div id="skip"><kbd>Space</kbd> Skip</div>
+  </section>
+  <dialog><section id="panel"></section></dialog>
+  <script type="module" src="/src/main.ts"></script>
+</body></html>
+

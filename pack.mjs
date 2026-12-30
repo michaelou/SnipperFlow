@@ -1,0 +1,10 @@
+import {readFileSync,writeFileSync} from "node:fs"
+const read = p => readFileSync('dist/'+p,'utf8')
+const image = file => 'data:image/png;base64,' + readFileSync('dist/'+file).toString('base64')
+const page = read('index.html')
+  .replace(/<link rel="stylesheet"[^>]+href="\.\/([^"]+)">/, (_,path)=>'<style>'+read(path)+'</style>')
+  .replace(/<script type="module"[^>]+src="\.\/([^"]+)"><\/script>/,(_,path)=>'<script type="module">'+read(path).replaceAll('</script','<\\/script')+'</script>')
+  .replaceAll('./horizon.png',()=>image('horizon.png'))
+  .replaceAll('./harbor.png',()=>image('harbor.png'))
+if (page.includes('./assets/')) throw Error('Missing inline resource')
+writeFileSync('SniperFlow.html',page)
