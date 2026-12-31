@@ -15,6 +15,8 @@ import {Rifle} from './rifle'
 import {FlightLens} from './flight'
 import {world,dispose,plates} from './world'
 import {cast,projectile,lanes,type Actor,type People} from './actors'
+import {Locals} from './locals'
+import {Life} from './life'
 import {optics} from './optics'
 import {$,cash,pad,clock,career,type Result} from './profile'
 
@@ -74,7 +76,11 @@ export class Game{
   private get holding(){return this.steady&&!this.sway.winded&&this.sway.breath>0}
   private get air(){return gust(this.wind,this.result.time)}
   private get shake(){return [0,.5,1.3][career.shake]}
+  // The ten marks and two workers who play every contract, then everyone present.
+  private regulars:Actor[]
   private actors:Actor[]
+  private locals:Locals
+  private life?:Life
   private rifle!:Rifle
   private transition=0
   private lensFov=6
@@ -106,6 +112,7 @@ export class Game{
   private nextCall=2
   private frame=0
   private last=0
+  private shaded=0
   private zoom=0
   private yaw=0
   private pitch=0
@@ -124,7 +131,8 @@ export class Game{
 
   private get active(){return this.running&&!this.paused}
   constructor(private onPause:()=>void,private onFinish:(r:Result)=>void,private people:People){
-    this.actors=cast(this.scene,people)
+    this.actors=this.regulars=cast(this.scene,people)
+    this.locals=new Locals(this.scene,people)
     const pmrem=new T.PMREMGenerator(this.renderer)
     this.env=pmrem.fromScene(new RoomEnvironment(),.04).texture
     pmrem.dispose()
@@ -239,7 +247,9 @@ export class Game{
     this.gore.group.removeFromParent()
     dispose(this.scene);this.scene.clear();this.rifle?.dispose()
     this.renderer.shadowMap.enabled=career.quality>0
-    this.renderer.shadowMap.needsUpdate=true
+    // From High up people cast real shadows, which are redrawn as they move.
+    this.renderer.shadowMap.needsUpdate=true;this.shaded=0
+    this.actors=[...this.regulars,...m.range?[]:this.locals.gather(m.map,m.weather,career.quality)]
     this.port=world(this.scene,m,career.quality)
     // The canyon is shot from a high rim. Every other post is a rooftop.
     origin.y=this.port.long?60:20
@@ -249,12 +259,12 @@ export class Game{
     ambience(m.map,m.weather,this.spec.gun)
     cinema.prepare(approach/pace(),spin/Math.PI/2)
     this.scene.add(this.gore.group);this.gore.clear();this.gore.level=career.gore
-    this.prepare()
     for(const a of this.actors){
       this.scene.add(a.body,a.shadow)
       a.body.visible=a.shadow.visible=!m.range
-      a.setDifficulty(m.difficulty)
+      a.soften(career.quality>1);a.setDifficulty(m.difficulty);a.helmet(m.difficulty===0)
     }
+    this.prepare()
     this.result={kills:0,shots:0,score:0,civilians:0,time:0,streak:0,ids:[],moving:0,far:0,broken:0,reason:'',won:false,
       escaped:[],headshots:0,wave:Number(m.mode===6),alarm:false,targets:0,wrong:0,lost:false,exposed:false,spent:false}
     this.scenario=undefined;this.stormy=0
@@ -262,6 +272,10 @@ export class Game{
     this.wave()
     this.crowd=m.range?undefined:this.populate()
     if(this.crowd&&m.mode>=scripted)this.scenario=this.script(this.crowd)
+    this.life=this.crowd&&new Life({scene:this.scene,regulars:this.regulars,locals:this.actors.slice(this.regulars.length),ground:this.ground,solid:this.solid,crowd:this.crowd,
+      origin,map:m.map,cover:this.port.cover,obstacles:this.port.obstacles,traffic:this.port.traffic,long:!!this.port.long,
+      lanes:this.positions,busy:(x,z)=>!!this.scenario?.busy(x,z)})
+    if(m.mode<scripted)this.life?.escort(this.difficulty)
     this.cursor.set(innerWidth/2,innerHeight/2)
     const supply=m.mode===5?m.goal:this.supply
     this.ammo=Math.min(this.capacity,supply);this.reserve=supply-this.ammo
@@ -295,7 +309,7 @@ export class Game{
   }
   private script(crowd:Crowd){
     const {port,result}=this
-    return new Scenario({scene:this.scene,actors:this.actors,ground:this.ground,solid:this.solid,crowd,origin,mission:this.mission,
+    return new Scenario({scene:this.scene,actors:this.regulars,everyone:this.actors,ground:this.ground,solid:this.solid,crowd,origin,mission:this.mission,
       cover:port.cover,props:port.props,obstacles:port.obstacles,traffic:port.traffic,long:!!port.long,
       tell:(text,seconds)=>this.notify(text,seconds),sound:(kind,at)=>sound(kind,1,at?lag(at):0),
       burst:(at,size)=>port.burst(at,size),lose:()=>{result.lost=true},spent:()=>{result.spent=true},crush:(a,from)=>this.crush(a,from)})
@@ -305,12 +319,15 @@ export class Game{
     r.wave++
     for(const a of this.actors)a.setDifficulty(this.difficulty)
     this.wave();this.crowd!.reset(this.difficulty)
+    this.life!.revive();this.life!.escort(this.difficulty)
     this.reserve+=Math.min(15,this.supply)
     this.notify('Wave '+r.wave+'  •  '+difficulties[this.difficulty],2.4)
   }
   // Build the anatomy and compile its shaders before the first shot needs them.
   private prepare(){
     this.camera.near=.19;this.camera.updateProjectionMatrix()
+    // Ask for every shader first, so the driver can build them side by side.
+    this.renderer.compile(this.scene,this.camera);this.renderer.compile(this.lens.closeup,this.camera)
     this.lens.render(this.renderer,this.scene,this.camera,0)
     this.people.anatomy()
     if(career.gore<2||this.interior)return
@@ -321,9 +338,10 @@ export class Game{
     // Draw it once, unseen, so the geometry is on the graphics card as well.
     const view=this.camera.clone(),at=mark.body.position
     view.position.set(at.x,at.y+1.2,at.z+4);view.lookAt(at.x,at.y+1,at.z);view.updateMatrixWorld()
-    this.bullet.visible=true
+    const seen=mark.body.visible;mark.body.visible=true;this.bullet.visible=true
+    this.renderer.compile(this.lens.closeup,view)
     this.lens.xray(this.renderer,this.scene,view,1)
-    this.bullet.visible=false
+    this.bullet.visible=false;mark.body.visible=seen
     this.unstage(f)
   }
   private figure(f:Flight){
@@ -393,18 +411,22 @@ export class Game{
     if(['L','R'].some(s=>near(['upperarm_'+s,'forearm_'+s,'hand_'+s])<.07))return 'arm'
     return middle.y<joint('thigh_L').y-.04?'leg':'torso'
   }
-  private wave(){
+  // Everywhere a mark may stand or patrol on this map.
+  private get positions(){
     // Scripted contracts need everyone within walking distance of each other.
     const near=this.port.long&&this.mission.mode>=scripted?gathering:undefined
-    const positions=(near??this.port.lanes??lanes).map(([x,z,r],i)=>{
+    return (near??this.port.lanes??lanes).map(([x,z,r],i)=>{
       if(!this.mission.map||this.mission.range||this.port.long)return [x,z,r]
       const shift=Math.sin(i*17+this.mission.map*13)
       return [x+shift*1.35,z+shift*(z<65?1.7:2.7),r]
     })
+  }
+  private wave(){
+    const {positions}=this
     this.port.yard.updateMatrixWorld(true)
     this.clearIntel();this.bolt=false;this.transition=0
     this.port.cover.forEach(o=>o.updateMatrixWorld(true))
-    for(const actor of this.actors){
+    for(const actor of this.regulars){
       if(this.mission.range){actor.alive=false;continue}
       let index=Math.floor(Math.random()*positions.length)
       // A stationary mark cannot walk out of cover. Require an open torso sightline.
@@ -479,8 +501,8 @@ export class Game{
   private view(dt:number){
     const c=this.camera
     c.position.copy(origin)
-    // Distant ground needs the depth precision that a close-up camera spends nearby.
-    c.near=this.port.long?8:.19
+    // Clothes lie millimetres above skin. From up here only a distant near plane can tell them apart.
+    c.near=this.port.long?8:3
     const kick=Math.max(0,this.recoil-.34)**2*.54*this.shake*(1.6-this.spec.stability/110)
     this.transition=clamp(this.transition+(this.zoom?1:-1)*dt*4.4,0,1)
     if(this.transition>0||this.zoom){
@@ -1068,7 +1090,7 @@ export class Game{
       this.gasped=this.sway.winded
       if(!this.endDelay){
         this.scenario?.update(dt)
-        this.crowd?.update(dt);r.alarm=!!this.crowd?.alarm
+        this.life?.update(dt);this.crowd?.update(dt);r.alarm=!!this.crowd?.alarm
         if(this.mission.mode===6&&r.escaped.length<limit&&this.actors.every(a=>a.value<0||!a.alive))this.advance()
       }
       this.cooldown=Math.max(0,this.cooldown-dt)
@@ -1110,6 +1132,8 @@ export class Game{
     this.canvas.style.filter=['','brightness(1.9) grayscale(1) sepia(1) hue-rotate(63deg) saturate(3)','grayscale(1) contrast(1.8) brightness(.85)'][vision]
     for(const a of this.actors)a.thermal(vision===2)
     this.hud()
+    // The eye cannot tell a shadow one frame late, so skip redraws on fast screens.
+    if(career.quality>1&&now-this.shaded>[0,0,30,14][career.quality]){this.shaded=now;this.renderer.shadowMap.needsUpdate=true}
     if(this.flight?.staged)this.lens.xray(this.renderer,this.scene,this.camera,Math.min(1,(this.flight.elapsed-approach)*6)*.92)
     else if(this.flight&&!this.flight.hit)this.lens.render(this.renderer,this.scene,this.camera,this.flight.elapsed/approach)
     else this.renderer.render(this.scene,this.camera)

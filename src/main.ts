@@ -160,8 +160,18 @@ function filesPanel(back:()=>void){
 let loadedTiles=false
 function mapTiles(map:number,count=maps.length){
   if(!loadedTiles){
-    skies.forEach((url,i)=>dialog.style.setProperty('--map'+i,'url('+url+')'))
     loadedTiles=true
+    // The portable file embeds megabytes per panorama, more than a style variable
+    // may hold. Tiles only need a small copy.
+    skies.forEach((url,i)=>{
+      const image=new Image()
+      image.onload=()=>{
+        const small=document.createElement('canvas'),width=small.width=640,height=small.height=Math.round(width*image.height/image.width)
+        small.getContext('2d')!.drawImage(image,0,0,width,height)
+        dialog.style.setProperty('--map'+i,'url('+small.toDataURL('image/jpeg',.82)+')')
+      }
+      image.src=url
+    })
   }
   return '<div class="tiles">'+maps.slice(0,count).map((name,i)=>'<button data-map="'+i+'" class="tile '+(map===i?'selected':'')+'" style="background-image:linear-gradient(0deg,#000d,#1115),var(--map'+i+')"><b>'+name+'</b><small>'+
     (gates[i]>level()?'Level '+gates[i]:i===canyon?'300–600 m':c.ratings.slice(i*5,i*5+5).reduce((a,b)=>a+b,0)+' / 15 ★')+'</small></button>').join('')+'</div>'
@@ -296,7 +306,7 @@ function pause(){
   const resume=()=>{dialog.close();game!.resume()}
   panel('Paused',maps[mission.map]+' / '+mission.name,'<p>'+objective(mission)+'. '+(mission.range?rules[mission.difficulty]:conduct(mission)+' '+forecast[mission.weather]+'.')+'</p>'+
     (game!.clues.length?'<ul>'+game!.clues.map(c=>'<li>'+c+'</li>').join('')+'</ul>':'')+
-    '<p>Right-click or press Q to toggle the scope. Esc leaves the scope first. Hold over a person to identify them. Scroll to zoom, hold Shift to steady, F to tag, left-click to fire, R to reload and V to replay. Orange helmets indicate civilians.</p>'+
+    '<p>Right-click or press Q to toggle the scope. Esc leaves the scope first. Hold over a person to identify them. Scroll to zoom, hold Shift to steady, F to tag, left-click to fire, R to reload and V to replay. On Recruit, orange helmets indicate civilians. At other levels they dress for the place, so scan before you fire.</p>'+
     '<p>Loud shots, near misses and bodies scare people. Head, neck and vital hits kill. Other hits leave a wounded mark who limps away and may bleed out for half the bounty.</p>'+
     (mission.map===canyon?'<p>At this range rounds drop and drift. Scan a mark for the dial setting, turn the scope with the arrow keys, and aim ahead of anyone moving. Press 0 to return to zero.</p>':'')+
     action('resume','Resume')+(mission.mode===6?action('bank','Bank hunt',false):'')+action('options','Settings',false)+action('exit','Abandon mission',false),resume)

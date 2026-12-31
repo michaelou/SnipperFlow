@@ -2,21 +2,30 @@ import * as T from 'three'
 import type {GLTF} from 'three/addons/loaders/GLTFLoader.js'
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
 import {mergeVertices} from 'three/addons/utils/BufferGeometryUtils.js'
-import {Model} from './model'
-import {ball,blend,carve,rod,sculpt} from './sculpt'
+import {Model,lamp} from './model'
+import {ball,blend,carve,rod,sculpt,type Field} from './sculpt'
 
 const V=T.Vector3,abs=Math.abs
 // Pieces of the source mesh, found by position after welding its UV seams.
-const kinds={skin:0,hair:1,eye:2,hand:3,top:4,hood:5,cord:6,trousers:7,shoe:8,ankle:9}
+const kinds={skin:0,hair:1,eye:2,hand:3,top:4,hood:5,cord:6,trousers:7,shoe:8,ankle:9},skirtKind=10
 type Kind=keyof typeof kinds
-type Hat='cap'|'beanie'|'beret'|'hardhat'|'none'
+export type Hat='cap'|'beanie'|'beret'|'hardhat'|'sunhat'|'turban'|'none'
+export type Prop='case'|'phone'|'glass'|'radio'|'cup'|'bag'|'umbrella'|'cigarette'|'camera'|'none'
+export type Hair='bob'|'long'|'pony'|'bun'|'scarf'
 export type Outfit={
   top:number,trim:number,trousers:number,shoe:number,hair:number,
   cloth:number   // 0 woven, 1 camouflage, 2 knit, 3 suiting, 4 nylon shell, 5 high visibility
   front:number   // 0 plain, 1 buttoned, 2 zipped, 3 open lapels over a shirt
   pattern?:boolean,hood?:boolean,collar?:number,glove?:number,hat:Hat,hatColor:number,
-  vest?:number,rifle?:boolean,curl?:number,crop?:number,buzz?:boolean,shades?:boolean,prop?:'case'|'phone'|'glass',
+  vest?:number,rifle?:boolean,curl?:number,crop?:number,buzz?:boolean,shades?:boolean,prop?:Prop,
   skin?:number,face?:[number,number,number,number]
+  build?:'woman'|'stout'|'slim',style?:Hair,wrap?:number
+  sleeve?:number   // where a short sleeve ends: 1 is the elbow
+  knee?:number     // where shorts end, in metres above the ground
+  print?:number    // 0 none, 1 stripes, 2 flowers, 3 plaid
+  shirt?:boolean   // a white shirt and a tie in the trim colour under the lapels
+  helmet?:boolean  // carries a hard hat for the easiest difficulty
+  skirt?:{color:number,hem:number},look?:[number,number,number] // brows, lips and beard
 }
 // Wardrobes follow the dossier portraits. "face" holds the eye midpoint, half
 // the eye spacing and the mouth height, measured in pixels on the contact sheet.
@@ -72,16 +81,47 @@ export function tailor(model:GLTF,faces:T.Texture){
   const kind=new Float32Array(count),label=(i:number)=>labels.get(root(i))!
   for(let i=0;i<count;i++)kind[i]=kinds[label(i)]
 
-  // Slim the balloon sleeves and the neck. Everything stays on the same bones.
-  const elbow=.397
-  for(let i=0;i<count;i++){
-    const k=i*3,x=rest[k],y=rest[k+1],z=rest[k+2],side=Math.sign(x)||1,ax=abs(x),name=label(i)
-    if(name==='top'&&ax>.15){
-      const t=T.MathUtils.clamp(((ax-.182)+(1.437-y))*.5/.215,-.1,1.7)
-      const cx=.182+.215*t,cy=1.437-.215*t,cz=t<1?-.011+.019*t:.008+(t-1)*.082
-      const amount=T.MathUtils.smoothstep(ax,.15,.235)*(ax<elbow?.31:.14)
-      rest[k]=side*(ax+(cx-ax)*amount);rest[k+1]=y+(cy-y)*amount;rest[k+2]=z+(cz-z)*amount
+  const boneAt=(name:string)=>skeleton.bones.find(b=>b.name===name)!.matrixWorld
+  const chain=(...names:string[])=>names.map(n=>new V().setFromMatrixPosition(boneAt(n+'_L'))),arm=chain('upperarm','forearm','hand'),leg=chain('thigh','calf','foot')
+  // How strongly each vertex follows the arms.
+  const armed=(()=>{
+    const {skinIndex,skinWeight}=base.attributes,own=new Set(skeleton.bones.flatMap((b,i)=>/^(upperarm|forearm|hand)_/.test(b.name)?[i]:[]))
+    return Float32Array.from({length:count},(_,i)=>[0,1,2,3].reduce((sum,k)=>sum+(own.has(skinIndex.getComponent(i,k))?skinWeight.getComponent(i,k):0),0))
+  })()
+  // Pull a limb towards a radius that varies along the bone. Folds keep a share
+  // of their depth. "s" runs from the first joint, in metres.
+  const near=new V(),reach=new V()
+  function fit3(v:T.Vector3,[a,b,c]:T.Vector3[],radius:(s:number)=>number,keep:number,amount:number){
+    const side=Math.sign(v.x)||1
+    v.x*=side
+    const upper=a.distanceTo(b)
+    let s=reach.subVectors(b,a).dot(near.subVectors(v,a))/upper
+    if(s<upper)near.copy(a).addScaledVector(reach,s/upper)
+    else{
+      const lower=b.distanceTo(c),t=reach.subVectors(c,b).dot(near.subVectors(v,b))/lower
+      near.copy(b).addScaledVector(reach,t/lower);s=upper+Math.max(0,t)
     }
+    const d=v.distanceTo(near),target=radius(s)
+    if(d>1e-4)v.sub(near).multiplyScalar(1+((target+(d-target)*keep)/d-1)*amount).add(near)
+    v.x*=side
+  }
+  const curve=(...keys:[number,number][])=>(s:number)=>{
+    let i=0
+    while(i<keys.length-2&&s>keys[i+1][0])i++
+    return T.MathUtils.lerp(keys[i][1],keys[i+1][1],T.MathUtils.smoothstep(s,keys[i][0],keys[i+1][0]))
+  }
+  const sleeves=curve([-.02,.058],[.12,.057],[.3,.049],[.55,.039]),bareArm=curve([.05,.052],[.16,.046],[.3,.039],[.4,.039],[.55,.027])
+  const trouser=curve([.05,.083],[.38,.066],[.8,.056]),bareLeg=curve([.1,.078],[.36,.055],[.42,.053],[.52,.056],[.8,.034])
+
+  // Fit the balloon sleeves and the neck. Everything stays on the same bones.
+  for(let i=0;i<count;i++){
+    const k=i*3,x=rest[k],y=rest[k+1],z=rest[k+2],ax=abs(x),name=label(i)
+    if(name==='top'&&armed[i]>.05){
+      fit3(p.set(x,y,z),arm,sleeves,.3,T.MathUtils.smoothstep(armed[i],.12,.75))
+      p.toArray(rest,k)
+    }
+    // Shoulders slope away from the neck.
+    if((name==='top'||name==='hood'||name==='skin')&&ax<.3)rest[k+1]-=(name==='skin'?.05:.026)*T.MathUtils.smoothstep(ax,.05,.17)*T.MathUtils.smoothstep(rest[k+1],1.34,1.46)
     if((name==='top'&&ax<.21||name==='trousers')&&y<1.09){
       const amount=.095*T.MathUtils.smoothstep(1.09-y,0,.13)*T.MathUtils.smoothstep(y,.72,.86)
       rest[k]=x*(1-amount);rest[k+2]=z-(z+.02)*amount*.8
@@ -113,7 +153,6 @@ export function tailor(model:GLTF,faces:T.Texture){
     return (q-1)*Math.min(rx,rz)
   }
 
-  const boneAt=(name:string)=>skeleton.bones.find(b=>b.name===name)!.matrixWorld
   // Author gear in rest space, then hand it to a bone.
   const fit=(g:T.BufferGeometry,bone:string)=>g.applyMatrix4(boneAt(bone).clone().invert())
 
@@ -131,8 +170,8 @@ export function tailor(model:GLTF,faces:T.Texture){
 
   // Headwear around the measured skull.
   const crown=(x:number,y:number,z:number,g=0)=>ball(x,y-1.7,z+.022,.0865+g,.0915+g,.1085+g)
-  const hats:Record<Exclude<Hat,'none'>,T.BufferGeometry>={
-    cap:sculpt((x,y,z)=>{
+  const hats:Record<Exclude<Hat,'none'>|Hair,()=>T.BufferGeometry>={
+    cap:()=>sculpt((x,y,z)=>{
       const lift=(z+.02)*.1,shell=Math.max(abs(crown(x,y,z,.004))-.0042,1.703+lift-y)
       const seam=Math.min(abs(x),abs(x*.5+(z+.02)*.87),abs(x*.5-(z+.02)*.87))
       let d=shell+.0014*Math.exp(-((seam/.0016)**2))
@@ -140,25 +179,58 @@ export function tailor(model:GLTF,faces:T.Texture){
       d=blend(d,Math.max(bill,Math.sqrt(x*x*1.32+(z-.062)**2)-.0985,.072-z),.007)
       return Math.min(d,ball(x,y-1.796,z+.022,.007,.004,.007))
     },[-.108,1.655,-.145],[.108,1.808,.172],.0036),
-    beanie:sculpt((x,y,z)=>{
+    beanie:()=>sculpt((x,y,z)=>{
       const a=Math.atan2(x,z+.022),rib=Math.sin(a*46)*.0013,low=1.688-(z+.02)*-.12
       const shell=Math.max(abs(crown(x,y,z,.0075+Math.max(0,y-1.75)*.09)+rib)-.0045,low-y)
       return blend(shell,Math.max(abs(crown(x,y,z,.0135)+rib)-.0048,abs(y-low-.026)-.024),.006)
     },[-.12,1.64,-.15],[.12,1.83,.115],.0034),
-    beret:sculpt((x,y,z)=>{
+    beret:()=>sculpt((x,y,z)=>{
       const band=Math.max(abs(crown(x,y,z,.004))-.004,abs(y-1.718-z*.1)-.011)
       const cx=x+.024,cy=y-1.768-(x+.024)*.42+Math.max(0,-.06-x)**2*7
       const puff=ball(cx,cy,z+.016,.124,.042+.005*Math.sin(x*44+z*30),.123)
       const fill=ball(x,y-1.735,z+.02,.094,.05,.112)
       return blend(band,Math.max(blend(puff,fill,.03),-crown(x,y,z,.001)),.01)
     },[-.18,1.64,-.165],[.125,1.86,.13],.0042,q=>q.y<1.727+q.z*.1&&crown(q.x,q.y,q.z)<.0125?0x30292a:0xffffff),
-    hardhat:sculpt((x,y,z)=>{
+    hardhat:()=>sculpt((x,y,z)=>{
       const low=1.712
       let d=Math.max(abs(ball(x,y-1.712,z+.022,.112,.104,.134))-.0044,low-y)
       for(const c of [-.03,0,.03])d=blend(d,rodArc(x-c,y,z),.007)
       const rim=Math.sqrt((x/.121)**2+((z+.02)/(z>-.02?.168:.143))**2)-1
       return blend(d,Math.max(abs(y-low-.003+Math.max(0,z-.08)*.22)-.0038,rim*.12,-ball(x,0,z+.022,.108,1,.13)),.006)
-    },[-.132,1.67,-.172],[.132,1.834,.16],.0038)
+    },[-.132,1.67,-.172],[.132,1.834,.16],.0038),
+    sunhat:()=>sculpt((x,y,z)=>{
+      const r=Math.hypot(x,z+.02),weave=Math.sin(r*900)*.0006
+      const top=Math.max(abs(ball(x,y-1.72,z+.022,.104,.105,.124))-.004,1.728-y)
+      return blend(top,Math.max(abs(y-1.731+r*r*.55-Math.sin(Math.atan2(x,z)*3)*.004)-.0034+weave,r-.212,.088-r),.01)
+    },[-.225,1.68,-.24],[.225,1.84,.205],.0052,q=>q.y>1.735&&q.y<1.757&&Math.hypot(q.x,q.z+.02)<.135?0x3a2a22:0xffffff),
+    turban:()=>sculpt((x,y,z)=>{
+      const a=Math.atan2(x,z+.02),wrap=Math.sin((y-1.7)*190+Math.sin(a+.6)*3.4)*.0032
+      return Math.max(ball(x,y-1.757,z+.02,.121,.082,.136)+wrap,-ball(x,y-1.69,z+.018,.083,.075,.104))
+    },[-.14,1.67,-.175],[.14,1.852,.13],.0042),
+    bob:()=>hair(1.575),long:()=>hair(1.475),
+    pony:()=>hair(1.68,(x,y,z)=>rod(x,y,z,[0,1.762,-.128],[0,1.55,-.158],.03,.013)),
+    bun:()=>hair(1.68,(x,y,z)=>ball(x,y-1.775,z+.118,.044,.042,.04)),
+    // A headscarf: close round the face, folded over the neck.
+    scarf:()=>sculpt((x,y,z)=>{
+      const fold=Math.sin(y*150+x*46)*.0022,shell=ball(x,y-1.702,z+.024,.101,.106,.124)
+      const drape=Math.max((Math.sqrt((x/(.093+Math.max(0,1.55-y)*.28))**2+((z+.028)/(.094+Math.max(0,1.55-y)*.22))**2)-1)*.09,1.462-y,y-1.7)
+      return carve(blend(shell,drape,.03)+fold,ball(x,y-1.648,z-.1,.057,.077,.085),.008)
+    },[-.15,1.44,-.165],[.15,1.82,.125],.0046)
+  }
+  // Longer hair hangs behind the ears and stays clear of the face.
+  function hair(length:number,extra?:Field){
+    return sculpt((x,y,z)=>{
+      const strand=Math.sin(Math.atan2(x,z+.03)*52+y*16)*.0013,shell=ball(x,y-1.703,z+.026,.0955,.099,.1165)
+      const fall=Math.max((Math.sqrt((x/.095)**2+((z+.044)/.083)**2)-1)*.085,length+abs(x)*.12-y,y-1.71)
+      let d=length<1.65?blend(shell,fall,.025):Math.max(shell,1.6-y+Math.max(0,z+.02)*.9)
+      if(extra)d=blend(d,extra(x,y,z),.014)
+      return carve(d+strand,ball(x,y-1.632,z-.108,.0665,.098,.114),.012)
+    },[-.115,Math.min(length,1.54)-.02,-.21],[.115,1.83,.11],.0044,q=>q.y%.02<.01?0xffffff:0xe6e6e6)
+  }
+  const made=new Map<string,T.BufferGeometry>()
+  const hat=(name:Exclude<Hat,'none'>|Hair)=>{
+    if(!made.has(name))made.set(name,fit(hats[name](),'head'))
+    return made.get(name)!
   }
   function rodArc(x:number,y:number,z:number){
     return Math.max(Math.sqrt(x*x+ball(0,y-1.712,z+.022,1,.1055,.1355)**2)-.0042,1.735-y)
@@ -186,6 +258,63 @@ export function tailor(model:GLTF,faces:T.Texture){
   }
   const lapel=collar()
 
+  // Builds and bare limbs. Shading and wounds still use the shared rest pose.
+  function figure(o:Outfit,i:number){
+    const name=label(i),bell=(v:number,at:number,width:number)=>Math.exp(-(((v-at)/width)**2)),limb=armed[i]
+    const woman=o.build==='woman',stout=o.build==='stout',trunk=name==='top'||name==='trousers'
+    if(name==='top'&&limb>.05){
+      const t=(abs(p.x)-.182+1.437-p.y)*2.325,share=T.MathUtils.smoothstep(limb,.12,.75)
+      if(o.sleeve&&t>o.sleeve)fit3(p,arm,s=>bareArm(s)*(woman?.86:stout?1.12:1),.12,share)
+      else if(woman||o.build==='slim')fit3(p,arm,s=>sleeves(s)*.84,.75,share)
+      else if(stout)fit3(p,arm,s=>sleeves(s)*1.16,.9,share)
+    }
+    if(name==='trousers'&&p.y<.86){
+      const share=T.MathUtils.smoothstep(.86-p.y,0,.12),bare=o.skirt||o.knee&&p.y<o.knee
+      if(bare)fit3(p,leg,s=>bareLeg(s)*(woman?.94:stout?1.12:1),.1,o.skirt?1:share)
+      else if(woman||o.build==='slim')fit3(p,leg,trouser,.4,share)
+    }
+    if(woman){
+      if(trunk){
+        const k=(1-.15*bell(p.y,1.12,.085)+.05*bell(p.y,.9,.09)-.09*T.MathUtils.smoothstep(p.y,1.28,1.42)-1)*(1-limb)+1
+        p.x*=k;p.z=(p.z+.02)*k-.02
+        if(name==='top'&&p.z>0)p.z+=.034*bell(abs(p.x),.068,.05)*bell(p.y,1.272,.052)*(1-limb)
+      }
+      p.x-=Math.sign(p.x)*.016*T.MathUtils.smoothstep(limb,.05,.7)
+      if(name==='skin'||name==='hair'||name==='eye'){
+        const jaw=name==='skin'?.1*T.MathUtils.smoothstep(1.632-p.y,0,.05):0
+        p.x*=.965-jaw;p.z=(p.z+.02)*(.975-(p.y<1.54?.1:0))-.02;p.y=1.7+(p.y-1.7)*.97
+      }
+    }
+    if(stout&&trunk){
+      const k=1+.14*bell(p.y,1.04,.15)*(1-limb)
+      p.x*=k;p.z=(p.z+.02)*k-.02
+      if(p.z>-.02)p.z+=.062*bell(p.y,1.045,.12)*bell(p.x,0,.13)*T.MathUtils.smoothstep(p.z,-.02,.06)*(1-limb)
+    }
+  }
+  // A skirt hangs from the hips and follows both thighs.
+  function skirt(o:Outfit){
+    const {hem}=o.skirt!,rows=16,steps=40,top=.995,n=(rows+1)*(steps+1),position:number[]=[],kindOf:number[]=[],joints:number[]=[],weights:number[]=[],faces:number[]=[]
+    const id=(name:string)=>skeleton.bones.findIndex(b=>b.name===name),[hips,l,r,cl,cr]=['hips','thigh_L','thigh_R','calf_L','calf_R'].map(id)
+    for(let j=0;j<=rows;j++)for(let i=0;i<=steps;i++){
+      const y=T.MathUtils.lerp(top,hem,j/rows),a=i/steps*Math.PI*2,down=top-y
+      const flare=.04*T.MathUtils.smoothstep(down,.03,.17)+down*.085,pleat=Math.sin(a*11)*.03*T.MathUtils.smoothstep(down,.1,.5)*Math.min(1,down*2)
+      const x=Math.sin(a)*(.126+flare)*(1+pleat),z=Math.cos(a)*(.092+flare)*(1+pleat)-.012
+      position.push(x,y,z);kindOf.push(skirtKind)
+      const still=T.MathUtils.smoothstep(y,.7,.93),left=T.MathUtils.smoothstep(x,-.13,.13),calf=.75*T.MathUtils.smoothstep(.5-y,-.05,.12)
+      // Four influences are enough: the hips have let go before the calves begin.
+      joints.push(l,r,still>0?hips:cl,cr)
+      weights.push((1-still)*left*(1-calf),(1-still)*(1-left)*(1-calf),still>0?still:left*calf,still>0?0:(1-left)*calf)
+      if(j<rows&&i<steps){const b=j*(steps+1)+i;faces.push(b,b+steps+1,b+1,b+1,b+steps+1,b+steps+2)}
+    }
+    const g=new T.BufferGeometry()
+    g.setAttribute('position',new T.Float32BufferAttribute(position,3));g.setIndex(faces);g.computeVertexNormals()
+    g.setAttribute('rest',new T.Float32BufferAttribute(position,3));g.setAttribute('kind',new T.Float32BufferAttribute(kindOf,1))
+    g.setAttribute('uv',new T.Float32BufferAttribute(new Float32Array(n*2),2))
+    g.setAttribute('skinIndex',new T.Uint16BufferAttribute(joints,4));g.setAttribute('skinWeight',new T.Float32BufferAttribute(weights,4))
+    g.attributes.position.applyMatrix4(stored)
+    return g
+  }
+
   // One buffer per outfit. Cropped hair, curls and unused pieces differ.
   const normals=base.attributes.normal,q=new V()
   function shape(o:Outfit){
@@ -201,6 +330,7 @@ export function tailor(model:GLTF,faces:T.Texture){
           if(over>0)p.addScaledVector(q,-over-.001)
         }
       }
+      if(o.build||o.sleeve||o.knee||o.skirt)figure(o,i)
       p.applyMatrix4(stored).toArray(moved,i*3)
     }
     const g=new T.BufferGeometry()
@@ -208,7 +338,7 @@ export function tailor(model:GLTF,faces:T.Texture){
     g.setAttribute('position',new T.BufferAttribute(moved,3))
     g.setAttribute('rest',restAttribute);g.setAttribute('kind',kindAttribute)
     const hide=new Set<Kind>(o.hood?o.cloth===2?[]:['cord']:['hood','cord'])
-    if(o.buzz)hide.add('hair')
+    if(o.buzz||o.style)hide.add('hair')
     const keep:number[]=[]
     for(let i=0;i<index.count;i+=3){
       const a=index.getX(i)
@@ -240,7 +370,7 @@ export function tailor(model:GLTF,faces:T.Texture){
     const uniforms={
       uTop:{value:new T.Color(o.top)},uTrim:{value:new T.Color(o.trim)},uPants:{value:new T.Color(o.trousers)},
       uShoe:{value:new T.Color(o.shoe)},uHair:{value:new T.Color(o.hair)},uSkin:{value:tone},
-      uGlove:{value:new T.Color(o.glove??0)},uStyle:{value:new T.Vector4(o.cloth,o.front,o.pattern?1:0,o.glove?1:0)},
+      uGlove:{value:new T.Color(o.glove??0)},uSkirt:{value:new T.Color(o.skirt?.color??0)},uWear:{value:new T.Vector4(o.sleeve??9,o.skirt?.9:o.knee??0,o.print??0,o.shirt?1:0)},uLook:{value:new T.Vector3(...(o.look??[0,0,0]))},uStyle:{value:new T.Vector4(o.cloth,o.front,o.pattern?1:0,o.glove?1:0)},
       uJaw:{value:o.face?complexion(o.face,[[-.98,1.02],[.98,1.02],[-.86,1.12],[.86,1.12]]).multiplyScalar(faceGain):tone},uFaces:{value:faces},uFace:{value:new T.Vector4(...(o.face??[0,0,0,0]))},
       uWound:{value:[0,1,2].map(()=>new T.Vector4(0,-9,0,0))},uXray:{value:0},uNoise:noiseMap,uFocus:{value:new T.Vector4(0,-9,0,0)}
     }
@@ -258,7 +388,7 @@ export function tailor(model:GLTF,faces:T.Texture){
     }
     return m
   }
-  return {rest:metric,skeleton,fit,vest,belt,hats,lapel,shape,fabric,torso,boneAt}
+  return {rest:metric,skeleton,fit,vest,belt,hat,lapel,shape,skirt,fabric,torso,boneAt}
 }
 const faceGain=1.55
 
@@ -285,18 +415,27 @@ export const noiseGLSL=`
 `
 const header=noiseGLSL+`
   varying vec3 vRest;varying float vKind;varying vec3 vBind;
+  uniform vec3 uSkirt,uLook;uniform vec4 uWear;
   uniform vec3 uJaw,uTop,uTrim,uPants,uShoe,uHair,uSkin,uGlove;
   uniform vec4 uStyle,uFace,uWound[3],uFocus;
   uniform sampler2D uFaces;uniform float uXray;
   float pixel=.001;
   float line(float d,float w){return 1.-smoothstep(w,w+pixel,abs(d));}
   float boxline(vec2 p,vec2 b,float w){vec2 q=abs(p)-b;return line(max(q.x,q.y),w);}
-  bool cloth(){return vKind>3.5&&vKind<7.5;}
+  // Forearms below a short sleeve, and legs below shorts or a skirt.
+  bool bare(vec3 p){
+    if(vKind>6.5&&vKind<7.5)return p.y<uWear.y;
+    return vKind>3.5&&vKind<4.5&&abs(p.x)>.2&&p.y>.98&&(abs(p.x)-.182+1.437-p.y)*2.325>uWear.x;
+  }
+  bool cloth(){return (vKind>3.5&&vKind<7.5||vKind>9.5)&&!bare(vRest);}
   // Distance along a sleeve: 0 at the shoulder, 1 at the elbow, 1.9 at the cuff.
   float sleeve(vec3 p){return (abs(p.x)-.182+1.437-p.y)*2.325;}
   float folds(vec3 p){
     float h=0.;
-    if(vKind<6.5){
+    if(vKind>9.5){
+      float a=atan(p.x,p.z+.012);
+      h+=(sin(a*11.)*.6+fbm(vec3(a*5.,p.y*4.,1.))-.5)*smoothstep(.98,.7,p.y);
+    }else if(vKind<6.5){
       float t=sleeve(p);
       if(abs(p.x)>.2){
         float n=fbm(vec3(t*9.,p.z*17.,(abs(p.x)+p.y)*13.));
@@ -319,9 +458,9 @@ const header=noiseGLSL+`
       float fade=1.-smoothstep(.0004,.0014,pixel);
       if(uStyle.x>1.5&&uStyle.x<2.5&&vKind<6.5)h+=sin(p.x*2300.+p.z*2300.)*.00025*fade;
       else h+=sin((p.x+p.z)*3300.)*sin(p.y*3300.)*.00013*fade;
-    }else if(vKind<.5||vKind>2.5&&vKind<3.5||vKind>8.5)h=(vnoise(p*900.)*.6+vnoise(p*420.)*.4)*.00042;
+    }else if(vKind<.5||vKind>2.5&&vKind<3.5||vKind>8.5||bare(p))h=(vnoise(p*900.)*.6+vnoise(p*420.)*.4)*.00042;
     else if(vKind>.5&&vKind<1.5)h=vnoise(vec3(p.x*560.,p.y*70.,p.z*560.))*.0022+vnoise(p*190.)*.0022;
-    else if(vKind>7.5)h=fbm(p*110.)*.0016;
+    else if(vKind>7.5&&vKind<9.5)h=fbm(p*110.)*.0016;
     return h;
   }
   float blood=0.,wet=0.;
@@ -330,13 +469,14 @@ const surface=`
   vec4 texel=texture2D(map,vMapUv);
   pixel=length(fwidth(vRest))+1e-5;
   vec3 q=vRest,albedo;float rough=.93;
+  if(vKind>6.5&&vKind<7.5&&bare(q)&&abs(q.x)<.014)discard;
   float grain=fbm(q*46.),broad=fbm(q*9.+3.);
   float bright=dot(texel.rgb,vec3(.33));
-  if(vKind<.5||vKind>2.5&&vKind<3.5||vKind>8.5){
+  if(vKind<.5||vKind>2.5&&vKind<3.5||vKind>8.5&&vKind<9.5||bare(q)){
     // Skin
     float scalp=vKind<.5?1.-smoothstep(.2,.42,bright):0.;
     float gloved=step(2.5,vKind)*step(vKind,3.5)*uStyle.w;
-    vec3 rel=texel.rgb/vec3(.78,.46,.33);
+    vec3 rel=bare(q)?vec3(1.):texel.rgb/vec3(.78,.46,.33);
     albedo=uSkin*mix(vec3(1.),clamp(rel,.35,1.25),uFace.z>0.?.12:1.)*(.86+.28*grain);
     albedo=mix(albedo,albedo*vec3(1.08,.9,.88),smoothstep(.5,.7,broad)*.4);
     rough=.56+.16*grain;
@@ -346,19 +486,31 @@ const surface=`
     }
     albedo=mix(albedo,mix(uHair*1.25,uSkin,.2+.35*vnoise(q*1500.)),scalp);rough=mix(rough,.85,scalp);
     albedo*=1.-.5*smoothstep(1.56,1.5,q.y)*step(vKind,.5);
+    if(uFace.z<=0.&&vKind<.5&&q.z>.02){
+      // Faces without a portrait: brows, lashes, lips and stubble.
+      float ax=abs(q.x),u=(ax-.033)/.021;
+      float brow=smoothstep(.0042,.0018,abs(q.y-1.6735-.0045*(1.-u*u)))*smoothstep(1.05,.8,abs(u));
+      albedo=mix(albedo,uHair*.7,brow*uLook.x*(.7+.3*vnoise(q*900.)));
+      albedo*=1.-.45*uLook.x*smoothstep(1.35,.9,length(vec2((ax-.032)/.0185,(q.y-1.652)/.0095)));
+      float lip=smoothstep(1.1,.75,length(vec2(q.x/.0235,(q.y-1.5795)/.0072)));
+      albedo=mix(albedo,uSkin*vec3(.86,.42,.4),lip*uLook.y);
+      albedo*=1.-.45*lip*smoothstep(.0016,.0004,abs(q.y-1.5795));
+      float beard=smoothstep(1.612,1.592,q.y+(ax-.03)*-.35)*smoothstep(1.515,1.54,q.y)*(1.-lip);
+      albedo=mix(albedo,uHair*(.6+.6*vnoise(q*1300.)),beard*uLook.z);
+    }
   }else if(vKind<1.5){
     float strand=vnoise(vec3(q.x*620.,q.y*58.,q.z*620.));
     albedo=uHair*(.55+.95*strand);rough=.62+.2*strand;
   }else if(vKind<2.5){albedo=texel.rgb*.8;rough=.08;}
-  else if(vKind>7.5){
+  else if(vKind>7.5&&vKind<9.5){
     albedo=mix(uShoe,uShoe*.35,step(q.y,.022))*(.72+.55*grain);
     albedo=mix(albedo,vec3(.23,.18,.13),smoothstep(.45,.75,broad)*smoothstep(.09,.01,q.y)*.6);
     rough=.5+.35*grain;
     float lace=step(abs(abs(q.x)-.112-(q.z-.05)*.09),.017)*step(.02,q.z)*step(q.z,.115);
     albedo*=1.-.45*lace*step(.55,fract(q.z*75.));
   }else{
-    bool legs=vKind>6.5;
-    vec3 tone=legs?uPants:uTop;
+    bool legs=vKind>6.5&&vKind<9.5;
+    vec3 tone=legs?uPants:vKind>9.5?uSkirt:uTop;
     float style=legs?(uStyle.x==3.?3.:0.):uStyle.x;
     albedo=tone;
     if(uStyle.z>.5){
@@ -369,15 +521,24 @@ const surface=`
       albedo=mix(albedo,tone*vec3(1.75,1.55,1.32),smoothstep(.56,.575,b));
       albedo=mix(albedo,tone*vec3(.23,.23,.24),smoothstep(.6,.612,d));
     }
+    if(uWear.z>.5&&!legs){
+      float a=vKind>9.5?atan(q.x,q.z+.012)*.16:q.x+q.z*.6;
+      if(uWear.z<1.5)albedo=mix(albedo,uTrim,step(.5,fract(q.y*21.)));
+      else if(uWear.z<2.5){
+        vec2 c=vec2(a,q.y)*24.,cell=floor(c),d=fract(c)-.5-.3*(vec2(vnoise(vec3(cell,3.)),vnoise(vec3(cell,8.)))-.5);
+        albedo=mix(albedo,mix(uTrim,vec3(.9,.86,.7),step(.5,vnoise(vec3(cell,5.)))),smoothstep(.34,.26,length(d)*(1.+.22*sin(atan(d.y,d.x)*5.))));
+      }else albedo*=(.55+.45*step(.42,fract(a*17.)))*(.6+.4*step(.42,fract(q.y*17.)));
+    }
     albedo*=.8+.4*grain;
     albedo*=mix(.62,1.06,smoothstep(-.7,.8,folds(q)));
     rough=style==4.?.52:style==3.?.78:.93;
     if(!legs){
       float ax=abs(q.x),front=step(.0,q.z);
-      float t=sleeve(q)*step(.2,ax);
+      float t=sleeve(q)*step(.2,ax)*step(.98,q.y);
+      albedo*=1.-.5*line(t-uWear.x+.03,.01);
       albedo*=1.-.5*line(t-1.86,.012);
       albedo*=1.-.45*line(q.y-.866,.0012);
-      if(ax<.17&&front>.5){
+      if(ax<.17&&front>.5&&vKind<9.5){
         if(uStyle.y==1.){
           albedo*=1.-.35*line(ax-.014,.0009);
           float b=length(vec2(q.x,mod(q.y+.02,.075)-.0375));
@@ -392,7 +553,7 @@ const surface=`
           albedo*=1.-.55*line(slot,.0013)*step(abs(q.y-1.06),.07);
         }else if(uStyle.y==3.){
           float open=(q.y-1.13)*.27-ax;
-          vec3 shirt=vec3(.012,.012,.014)*(.8+.4*grain);
+          vec3 shirt=mix(vec3(.012,.012,.014),mix(vec3(.72,.73,.76),uTrim,step(ax,.011+max(0.,1.4-q.y)*.05)),uWear.w)*(.8+.4*grain);
           albedo=mix(albedo,shirt,step(0.,open)*step(1.13,q.y));
           albedo*=1.-.6*line(open,.0016)*step(1.13,q.y);
           float edge=(q.y-1.13)*.27+.043-max(0.,q.y-1.38)*.6-ax;
@@ -514,7 +675,7 @@ export function carbine(){
   m.part(0,.004,-.262,.03,.082,.03,dark,boxy)(.12)
   return m.bake(false)
 }
-export function accessory(kind:'case'|'phone'|'glass'|'radio'){
+export function accessory(kind:Prop){
   const m=new Model()
   if(kind==='case'){
     m.box(0,.19,0,.09,.29,.4,0x2c1a11,boxy);m.box(0,.19,0,.094,.012,.404,0x151010,boxy)
@@ -529,7 +690,18 @@ export function accessory(kind:'case'|'phone'|'glass'|'radio'){
       m.part(s*.032,-.077,0,.05,.003,.05,0x24373f,tube,gloss)();m.part(s*.032,.059,0,.04,.018,.04,0x0e0f0f,tube)()
     }
     m.box(0,.02,0,.045,.036,.03,0x1b1d1d,boxy)
-  }else{
+  }else if(kind==='cup'){
+    m.part(0,0,0,.07,.1,.07,0xf2efe6,tube)(Math.PI/2);m.part(0,0,-.002,.074,.045,.074,0x7a4b2a,tube)(Math.PI/2);m.part(0,0,.052,.076,.012,.076,0x2a2422,tube)(Math.PI/2)
+  }else if(kind==='bag'){
+    m.box(0,-.27,0,.1,.3,.34,0xc9a66b,boxy);m.box(0,-.27,0,.104,.09,.3,0x7d2f2a,boxy)
+    for(const s of [-1,1])for(const t of [-1,1])m.box(s*.03,-.07,t*.06,.008,.12,.014,0x6b4c2b,boxy)
+  }else if(kind==='cigarette'){
+    m.part(-.02,.165,.012,.007,.05,.007,0xf4f1e8,tube)(0,0,Math.PI/2);m.part(-.047,.165,.012,.008,.008,.008,0xff7a2a,tube,lamp)(0,0,Math.PI/2)
+  }else if(kind==='camera'){
+    m.box(0,0,0,.13,.08,.05,0x17181a,boxy);m.box(0,.046,0,.05,.025,.045,0x1f2123,boxy);m.part(0,-.003,.045,.062,.05,.062,0x0f1011,tube)(Math.PI/2);m.part(0,-.003,.071,.05,.003,.05,0x24373f,tube,gloss)(Math.PI/2)
+  }else if(kind==='umbrella'){
+    m.part(0,0,.42,.014,1,.014,0x2a2c2e,tube,steel)(Math.PI/2);m.part(0,0,-.1,.026,.12,.026,0x15120f,tube)(Math.PI/2)
+  }else if(kind==='radio'){
     m.box(0,0,0,.058,.125,.034,0x16181a,boxy);m.part(.017,.112,0,.011,.12,.011,0x0c0d0e,tube)()
     m.part(-.015,.07,0,.014,.018,.014,0x222528,tube)();m.box(0,.028,.018,.04,.024,.004,0x3c4d42,boxy,gloss)
     for(let i=0;i<4;i++)m.box(0,-.012-i*.01,.018,.036,.003,.003,0x070808,boxy)
@@ -538,13 +710,28 @@ export function accessory(kind:'case'|'phone'|'glass'|'radio'){
   g.add(m.bake(false))
   return g
 }
+// Eight panels stretched over ribs. The pole runs along +Z, out of the fist.
+export function canopy(color:number){
+  const points:number[]=[],faces:number[]=[],ribs=8,rows=5,wide=.56
+  for(let i=0;i<=ribs*2;i++)for(let j=0;j<=rows;j++){
+    const a=i/ribs*Math.PI,r=j/rows*wide*(i%2?.945:1)
+    points.push(Math.sin(a)*r,Math.cos(a)*r,.9-(j/rows)**2*.24+(i%2?.012*j/rows:0))
+    if(i<ribs*2&&j<rows){const k=i*(rows+1)+j;faces.push(k,k+1,k+rows+1,k+1,k+rows+2,k+rows+1)}
+  }
+  const g=new T.BufferGeometry()
+  g.setAttribute('position',new T.Float32BufferAttribute(points,3));g.setIndex(faces);g.computeVertexNormals()
+  const mesh=new T.Mesh(g,new T.MeshStandardMaterial({color,roughness:.5,side:T.DoubleSide}))
+  // Wide open fabric is no part of the person underneath.
+  mesh.raycast=()=>{}
+  return mesh
+}
 
 // Pouches, holster, straps and eyewear, in rest space unless noted.
 export function kit(t:Tailor,o:Outfit,id:number,bone:(name:string)=>T.Object3D){
   const made:T.Mesh[]=[]
   const put=(g:T.BufferGeometry,m:T.Material,name:string)=>{
     const mesh=new T.Mesh(g,m)
-    mesh.receiveShadow=true;bone(name).add(mesh);made.push(mesh)
+    mesh.castShadow=mesh.receiveShadow=true;bone(name).add(mesh);made.push(mesh)
     return mesh
   }
   const detail=(name:string,build:(m:Model)=>void)=>{
@@ -599,7 +786,10 @@ export function kit(t:Tailor,o:Outfit,id:number,bone:(name:string)=>T.Object3D){
     })
   }else if(o.cloth===3||o.front===1)put(t.fit(t.belt.clone(),'hips'),fabricGear(0x17110d,.5),'hips').visible=false
   if(o.collar!==undefined)put(t.fit(t.lapel.clone(),'chest'),new T.MeshStandardMaterial({color:o.collar,roughness:.88,side:T.DoubleSide}),'chest')
-  if(o.hat!=='none')put(t.fit(t.hats[o.hat].clone(),'head'),fabricGear(o.hatColor,o.hat==='hardhat'?.34:.95),'head')
+  if(o.style)put(t.hat(o.style).clone(),fabricGear(o.style==='scarf'?o.hatColor:o.hair,o.style==='scarf'?.9:.62),'head').name='hair'
+  if(o.hat!=='none')put(t.hat(o.hat).clone(),fabricGear(o.hatColor,o.hat==='hardhat'?.34:.95),'head').name='hat'
+  if(o.helmet)put(t.hat('hardhat').clone(),fabricGear(0xff8b0d,.34),'head').name='helmet'
+  if(o.wrap!==undefined)put(t.fit(new T.TorusGeometry(.082,.03,10,28).rotateX(Math.PI/2).scale(1,1.25,1.02).translate(0,1.505,-.008),'neck'),new T.MeshStandardMaterial({color:o.wrap,roughness:1}),'neck')
   if(o.shades||o.hat==='hardhat')detail('head',m=>{
     const clear=o.hat==='hardhat'&&id%2===1
     for(const s of [-1,1]){

@@ -3,11 +3,11 @@ import * as T from 'three'
 import {GLTFLoader,type GLTF} from 'three/addons/loaders/GLTFLoader.js'
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js'
 import {clone} from 'three/addons/utils/SkeletonUtils.js'
-import {tailor,outfits,kit,carbine,accessory,type Tailor,type Outfit} from './figure'
+import {tailor,outfits,kit,carbine,accessory,canopy,type Tailor,type Outfit} from './figure'
 import {anatomy,type Anatomy} from './anatomy'
 import {Fall} from './fall'
 
-const callSigns=[...identities,'Crew 04','Crew 07','Crew 11','Crew 12']
+const callSigns=[...identities,'Crew 04','Crew 07']
 const V=T.Vector3
 export const lanes=[
   [-22,59,3],[-8,60,4],[9,58,4],[22,59,3],
@@ -44,8 +44,11 @@ const softShadow=(()=>{
   }
 })()
 const X=new V(1,0,0)
+type V3=[number,number,number]
 // What a person is doing. Everyone starts on patrol.
 export type Plan='patrol'|'errand'|'freeze'|'call'|'run'|'hide'|'leave'|'return'
+// What someone does while they stand or sit in one place.
+export type Act='talk'|'listen'|'phone'|'text'|'smoke'|'drink'|'arms'|'watch'|'look'|'rest'
 type Leg={thigh:T.Object3D,calf:T.Object3D,foot:T.Object3D,side:string}
 type Arm={upper:T.Object3D,fore:T.Object3D,hand:T.Object3D,fingers:{bone:T.Object3D,rest:T.Quaternion}[],side:number}
 export class Actor{
@@ -55,6 +58,10 @@ export class Actor{
   head:T.Object3D
   outfit:Outfit
   private mixer:T.AnimationMixer
+  private gait=0
+  private rush=0
+  private held:{bone:T.Object3D,turn:T.Quaternion}[]
+  private clean:{bone:T.Bone,turn:T.Quaternion,at:T.Vector3}[]
   private actions:T.AnimationAction[]
   private fall?:Fall
   private velocity=new V()
@@ -83,6 +90,18 @@ export class Actor{
   exit?:T.Vector3
   wary=false
   tagged=false
+  // Everyday life: an activity, a seat and somebody to look at.
+  act?:Act
+  seat=0
+  toward?:T.Vector3
+  wall=false
+  private resting=0
+  private leader?:Actor
+  private shown?:Act
+  private settle=0
+  private sitting=0
+  private stride=0
+  private hats:{own?:T.Object3D,helmet?:T.Object3D,head:T.Object3D}
   private pace=1.08
   private gear:T.Object3D
   private home:{parent:T.Object3D,position:T.Vector3,rotation:T.Quaternion}
@@ -100,25 +119,35 @@ export class Actor{
   value:number
   speed:number
   identity:string
-  constructor(public role:number,scene:T.Scene,people:People,public id:number){
+  constructor(public role:number,scene:T.Scene,people:People,public id:number,wear=outfits[id],title=callSigns[id]){
     const {model,tailor:t}=people
     this.scene=scene
-    this.identity=callSigns[id]
+    this.identity=title
     this.name=classes[id]??'Civilian';this.value=bounties[id]??-2000
-    this.speed=[0,1.08,.82,.96,1.52,.88][role]
-    this.scale=.985+(id*7%5)*.014
-    const rig=clone(model.scene),o=this.outfit=outfits[id]
+    this.speed=[0,1.08,.82,.96,1.52,.88][role]??0
+    this.scale=(.985+(id*7%5)*.014)*(wear.build==='woman'?.935:1)
+    this.body.rotation.order='YXZ'
+    const rig=clone(model.scene),o=this.outfit=wear
     this.body.add(rig)
     this.body.scale.set(this.scale*(.97+(id*3%4)*.028),this.scale,this.scale*(.98+(id%3)*.03))
     this.mesh=rig.getObjectByName('casual-walker') as T.SkinnedMesh
     this.mesh.geometry=t.shape(o)
     this.mesh.material=t.fabric(o)
-    this.mesh.receiveShadow=true
+    this.mesh.castShadow=this.mesh.receiveShadow=true
     // Conservative bounds cover both upright and fallen poses.
     this.mesh.boundingSphere=new T.Sphere(new V(0,.8,0),4)
+    if(o.skirt){
+      const skirt=new T.SkinnedMesh(t.skirt(o),this.mesh.material)
+      skirt.name='skirt';skirt.castShadow=skirt.receiveShadow=true;skirt.boundingSphere=this.mesh.boundingSphere.clone()
+      this.mesh.parent!.add(skirt)
+      skirt.position.copy(this.mesh.position);skirt.quaternion.copy(this.mesh.quaternion);skirt.scale.copy(this.mesh.scale)
+      skirt.bind(this.mesh.skeleton,this.mesh.bindMatrix)
+    }
     const bone=(name:string)=>rig.getObjectByName(name)!
     this.head=bone('head');this.chest=bone('chest')
-    kit(t,o,id,bone)
+    const pieces=kit(t,o,id,bone)
+    this.hats={own:pieces.find(m=>m.name==='hat'),helmet:pieces.find(m=>m.name==='helmet'),head:this.head}
+    this.hats.helmet?.removeFromParent()
     this.hips=bone('hips');this.spine=bone('spine')
     this.legs=['L','R'].map(side=>({thigh:bone('thigh_'+side),calf:bone('calf_'+side),foot:bone('foot_'+side),side}))
     this.arms=['L','R'].map(S=>{
@@ -126,6 +155,7 @@ export class Actor{
       const fingers=['index','middle','ring','pinky'].flatMap(f=>[1,2,3].map(i=>bone(f+'_0'+i+'_'+S))).map(b=>({bone:b,rest:b.quaternion.clone()}))
       return {upper:bone('upperarm_'+S),fore:bone('forearm_'+S),hand,fingers,side:S==='L'?1:-1}
     })
+    this.held=this.arms.flatMap(a=>[a.upper,a.fore,a.hand]).map(bone=>({bone,turn:bone.quaternion.clone().normalize()}))
     // One loose item leaves the body on impact: the rifle, a case, a phone or a radio.
     const place=(parent:T.Object3D,matrix:T.Matrix4)=>{
       const position=new V(),rotation=new T.Quaternion()
@@ -142,22 +172,49 @@ export class Actor{
     }else{
       this.gear=accessory(o.prop??'radio')
       const spin=new T.Quaternion()
-      if(o.prop==='case')this.home=place(bone('hand_R'),new T.Matrix4().compose(new V(.024,.1,0),spin.setFromAxisAngle(X,Math.PI),new V(1,1,1)))
+      const held=(x:number,y:number,z:number)=>place(bone('hand_R'),new T.Matrix4().makeTranslation(x,y,z))
+      if(o.prop==='umbrella'){this.gear.add(canopy(o.trim));this.home=held(-.03,.085,0)}
+      else if(o.prop==='cup')this.home=held(-.045,.09,.01)
+      else if(o.prop==='cigarette'||o.prop==='none')this.home=held(0,0,0)
+      else if(o.prop==='camera')this.home=inRest('chest',new V(0,1.2,.17),spin)
+      else if(o.prop==='case'||o.prop==='bag')this.home=place(bone('hand_R'),new T.Matrix4().compose(new V(.024,.1,0),spin.setFromAxisAngle(X,Math.PI),new V(1,1,1)))
       else if(o.prop==='phone')this.home=place(bone('hand_R'),new T.Matrix4().compose(new V(-.032,.1,.012),spin.setFromAxisAngle(new V(0,1,0),-Math.PI/2),new V(1,1,1)))
       else if(o.prop==='glass')this.home=inRest('chest',new V(0,1.26,.185),spin.setFromAxisAngle(X,-.16))
       else this.home=inRest('hips',new V(-.2,.99,.03),spin.setFromAxisAngle(new V(0,1,0),-1.45))
     }
     this.gear.userData.flat=!!o.rifle||o.prop==='case'
+    this.gear.traverse(m=>{m.castShadow=true})
     this.mixer=new T.AnimationMixer(rig)
+    this.clean=this.mesh.skeleton.bones.map(bone=>({bone,turn:bone.quaternion.clone(),at:bone.position.clone()}))
     this.actions=['idle','look_around','walk'].map(name=>this.mixer.clipAction(T.AnimationClip.findByName(model.animations,name)!).play())
     this.shadow.rotation.x=-Math.PI/2
     this.shadow.rotation.z=-.49
     scene.add(this.body,this.shadow)
   }
   get fabric(){return (this.mesh.material as T.Material).userData.uniforms as Record<string,T.IUniform>}
+  // Free what belongs to this person alone. Fabric textures are shared.
+  dispose(){
+    this.body.traverse(o=>{if(o instanceof T.Mesh){o.geometry.dispose();for(const m of [o.material].flat())m.dispose()}})
+    this.shadow.geometry.dispose();(this.shadow.material as T.Material).dispose();this.mesh.skeleton.dispose()
+    this.body.removeFromParent();this.shadow.removeFromParent()
+  }
+  get local(){return this.id>11}
+  // Beginners can tell every civilian by the orange helmet.
+  helmet(on:boolean){
+    const {own,helmet,head}=this.hats
+    if(!helmet)return
+    if(on){head.add(helmet);own?.removeFromParent()}else{helmet.removeFromParent();if(own)head.add(own)}
+  }
   setDifficulty(index:number){
+    if(this.local)return
     this.pace=[1,1.08,1.05,1.02,1][index]
     this.speed=index===0||index<3&&this.id<3?0:(.85+this.id%4*.19)*[0,1,1.35,1.75,2.1][index]
+  }
+  // The painted shadow is only contact shade once the sun casts a real one.
+  soften(real:boolean){
+    (this.shadow.material as T.MeshBasicMaterial).opacity=real?.3:.62
+    // Shadows drawn once would stay behind when their owner walks off.
+    this.body.traverse(o=>{if(o instanceof T.Mesh)o.castShadow=real})
   }
   thermal(enabled:boolean){
     const material=this.mesh.material as T.MeshStandardMaterial
@@ -167,7 +224,8 @@ export class Actor{
   reset(lane:number[]){
     this.lane=lane;this.phase=Math.random()*6.28
     this.alive=true;this.fall=undefined;this.gone=this.wary=this.tagged=false
-    this.exit=this.face=undefined
+    this.exit=this.face=this.act=this.toward=this.shown=undefined
+    this.seat=this.settle=this.sitting=this.stride=this.resting=0;this.wall=false;this.leader=undefined
     this.plan='patrol';this.path=[];this.wounded=undefined
     this.beat=this.fear=this.noticed=this.panics=this.timer=this.bleed=this.drip=this.stagger=this.crouch=this.lean=0
     this.home.parent.add(this.gear)
@@ -184,6 +242,20 @@ export class Actor{
     this.fall=new Fall(this.body,point,dir,this.velocity,this.gear,boxes.filter(b=>b.distanceToPoint(this.body.position)<3.5))
     this.shadow.scale.set(1.1,1.25,1)
   }
+  // Keep step with someone important, a couple of paces away.
+  escort(leader:Actor,dx:number,dz:number){
+    const [x,z,r]=leader.lane
+    this.lane=[x+dx,z+dz,r];this.phase=leader.phase;this.pace=leader.pace;this.speed=leader.speed;this.beat=leader.beat
+    this.leader=leader
+    this.goal.copy(this.post);this.body.position.copy(this.post);this.update(0,0)
+  }
+  // After an interruption, walk a little faster or slower until both match again.
+  private march(dt:number){
+    const o=this.leader
+    if(!o||!o.alive||o.plan!=='patrol'||!this.speed)return
+    const lap=Math.PI*2*this.lane[2]*1.32/this.speed,gap=T.MathUtils.euclideanModulo(o.beat-this.beat+lap/2,lap)-lap/2
+    this.beat+=T.MathUtils.clamp(gap,-.4*dt,.4*dt)
+  }
   // Where the patrol would have this person right now.
   get post(){
     const [x,z,r]=this.lane
@@ -199,17 +271,18 @@ export class Actor{
   // Look a moment ahead, then put everything back.
   remember(){
     const position=this.body.position.clone(),turn=this.body.rotation.y,path=[...this.path],velocity=this.velocity.clone()
-    const {beat,plan,crouch,lean,stagger,moving}=this,clips=this.actions.map(a=>[a.time,a.weight,a.timeScale])
+    const {beat,plan,crouch,lean,stagger,moving,settle,sitting,shown,stride,resting,gait,rush,talk}=this,clips=this.actions.map(a=>[a.time,a.weight,a.timeScale]),held=this.held.map(h=>h.turn.clone())
     return ()=>{
       this.body.position.copy(position);this.body.rotation.y=turn;this.path=path;this.velocity.copy(velocity)
-      Object.assign(this,{beat,plan,crouch,lean,stagger,moving})
+      Object.assign(this,{beat,plan,crouch,lean,stagger,moving,settle,sitting,shown,stride,resting,gait,rush,talk})
       this.actions.forEach((a,i)=>{[a.time,a.weight,a.timeScale]=clips[i]})
+      this.held.forEach((h,i)=>h.turn.copy(held[i]))
     }
   }
   get drift(){return this.velocity}
   private walk(dt:number){
     const p=this.body.position,run=this.plan==='run'||this.plan==='leave'
-    let left=(this.wounded?this.wounded.pace:run?3+this.id%3*.25:this.plan==='errand'?1.55:1.25)*dt
+    let left=(this.wounded?this.wounded.pace:run?3+this.id%3*.25:this.plan==='errand'?(this.local?1.05+this.id%4*.12:1.55):1.25)*dt
     if(this.stagger>0)left=0
     const before=p.clone()
     while(left>0&&this.path.length){
@@ -226,11 +299,12 @@ export class Actor{
     this.stagger=Math.max(0,this.stagger-dt)
     let facing=this.body.rotation.y
     if(this.plan==='patrol'){
-      this.beat+=dt
+      this.beat+=dt;this.march(dt)
       const angle=this.phase+this.beat*this.speed/(this.lane[2]*1.32)
       p.copy(this.post)
       this.velocity.set(Math.abs(this.pace*Math.sin(angle))>=1?0:Math.cos(angle)*this.speed*.82,0,0)
       facing=this.speed?Math.atan(Math.cos(angle)*8):Math.sin(this.phase+time*.6)*.6
+      if(!this.speed&&this.toward)facing=Math.atan2(this.toward.x-p.x,this.toward.z-p.z)+Math.sin(this.phase+time*.37)*(this.seat?.06:.16)
     }else if(run||this.plan==='return'||this.plan==='errand'){
       this.walk(dt)
       if(this.velocity.lengthSq()>.01)facing=Math.atan2(this.velocity.x,this.velocity.z)
@@ -245,26 +319,42 @@ export class Actor{
     const speed=this.velocity.length(),fast=run&&!this.wounded&&speed>1.5
     this.moving=speed>.12
     this.shadow.position.set(p.x-.24,.039,p.z+.46)
-    const walking=Math.min(1,speed*2.8)
+    // Ease in and out of a stride. Speed can change within a single frame.
+    const ease=(from:number,to:number,rate:number)=>dt?T.MathUtils.damp(from,to,rate,dt):to
+    const walking=this.gait=ease(this.gait,Math.min(1,speed*2.8),11)
+    this.rush=ease(this.rush,Number(fast),12)
     const glance=this.plan==='freeze'?1:.5+.5*Math.sin(this.phase+time*.59)
     this.actions[0].weight=(1-walking)*(1-glance)
     this.actions[1].weight=(1-walking)*glance
     this.actions[2].weight=walking
+    this.stride+=dt*speed*Math.PI*2/2.5
     this.actions[2].timeScale=fast?1.85:Math.max(this.wounded?.75:.4,speed/1.21)
+    // The mixer leaves a joint alone while its clip holds still. Take off whatever the
+    // last frame added first, or poses pile up and limbs spin.
+    for(const {bone,turn,at} of this.clean){bone.quaternion.copy(turn);bone.position.copy(at)}
     this.mixer.update(dt)
-    this.talk=(this.plan==='patrol'||this.plan==='errand')&&!this.moving&&Math.sin(time*.9+this.phase)>.45?.13:0
+    for(const {bone,turn,at} of this.clean){turn.copy(bone.quaternion);at.copy(bone.position)}
+    this.talk=ease(this.talk,(this.plan==='patrol'||this.plan==='errand')&&!this.moving&&Math.sin(time*.9+this.phase)>.45?.13:0,6)
     this.head.rotateY(Math.sin(time*1.47+this.phase)*this.talk)
     this.head.rotateX(Math.sin(time*7)*this.talk*.26)
     const low=this.stagger>0?.5:this.plan==='hide'?1:this.plan==='call'?.45:this.plan==='freeze'?.22:this.wounded&&this.wounded.region!=='arm'?.3:0
     const bend=this.stagger>0?.5:this.wounded&&this.wounded.region!=='arm'?.45:fast?.36:this.plan==='hide'?.3:this.plan==='call'?.18:0
     this.crouch=dt?T.MathUtils.damp(this.crouch,low,7,dt):low
     this.lean=dt?T.MathUtils.damp(this.lean,bend,8,dt):bend
-    this.stance(fast)
+    this.stance(this.rush)
+    this.occupy(time,dt)
+    // A hand on its way past the shoulder can flip the elbow. Nobody's arm moves that fast.
+    if(!this.aim)for(const {bone,turn} of this.held){
+      bone.quaternion.normalize()
+      if(dt)turn.rotateTowards(bone.quaternion,12*dt);else turn.copy(bone.quaternion)
+      bone.quaternion.copy(turn)
+    }
     this.pose()
     this.body.updateMatrixWorld(true)
   }
   // The rig has no running, crouching or limping clips. Shape them from the walk.
-  private stance(fast:boolean){
+  private stance(rush:number){
+    const fast=rush>.01
     if(this.crouch<.004&&this.lean<.004&&!fast)return
     this.body.updateMatrixWorld(true)
     const across=new V(1,0,0).applyQuaternion(this.body.quaternion),q=new T.Quaternion(),parent=new T.Quaternion(),axis=new V()
@@ -280,9 +370,15 @@ export class Actor{
     const drop=this.crouch*1.02
     for(const {thigh,calf,foot,side} of this.legs){
       const stiff=this.wounded?.region==='leg'&&side==='R'
-      // Longer strides and higher heels turn the walk into a run.
-      const reach=swing(thigh,calf),knee=swing(thigh,calf)-swing(calf,foot)
-      const extra=fast?reach*.55:stiff?-reach*.7:0,fold=fast?Math.max(0,knee)*.6:stiff?-knee*.6:0
+      const reach=swing(thigh,calf),knee=reach-swing(calf,foot)
+      if(fast){
+        // A run has its own cycle: a driving knee, a heel that folds up behind and a push off the toes.
+        const a=this.stride+(side==='L'?0:Math.PI),up=.3+.78*Math.sin(a),fold=.32+1.5*Math.max(0,Math.cos(a-.25))**1.3
+        tilt(thigh,(reach-up)*rush);tilt(calf,(swing(calf,foot)-(up-fold))*rush)
+        tilt(foot,.55*Math.max(0,-Math.sin(a+.5))*rush)
+        if(!drop)continue
+      }
+      const extra=stiff?-reach*.7:0,fold=stiff?-knee*.6:0
       tilt(thigh,-extra-drop)
       tilt(calf,2*drop+fold)
       tilt(foot,-drop)
@@ -290,18 +386,157 @@ export class Actor{
     const length=this.legs[0].thigh.getWorldPosition(new V()).distanceTo(this.legs[0].calf.getWorldPosition(new V()))
     const at=this.hips.getWorldPosition(new V())
     at.y-=2*length*(1-Math.cos(drop))
+    if(fast){
+      // Keep the lower foot on the ground, with a short flight between steps.
+      const low=Math.min(...this.legs.map(l=>l.foot.getWorldPosition(new V()).y))
+      at.y+=(.085*this.scale-low+.05*Math.abs(Math.cos(this.stride)))*rush
+    }
     this.hips.position.copy(this.hips.parent!.worldToLocal(at))
     this.hips.updateMatrixWorld(true)
     tilt(this.spine,this.lean)
     if(!fast||this.aim)return
     for(const arm of this.arms){
-      const back=swing(arm.upper,arm.fore)
-      tilt(arm.upper,-back*.7);tilt(arm.fore,-.95)
+      const want=-.25-.62*Math.sin(this.stride+(arm.side>0?0:Math.PI))
+      tilt(arm.upper,(swing(arm.upper,arm.fore)-want)*rush);tilt(arm.fore,(swing(arm.fore,arm.hand)-(want+1.5))*rush)
     }
   }
+  // The activity that fits this moment. Marks use what they carry now and then.
+  private habit(time:number):Act|undefined{
+    if(this.moving||this.stagger>0||this.plan!=='patrol'&&this.plan!=='errand')return
+    if(this.plan==='errand'&&this.path.length)return
+    if(this.act)return this.act
+    if(this.plan==='errand'&&this.face)return Math.sin(time*.42+this.id*2.1)>-.2?'talk':'listen'
+    const turn=Math.sin(time*.21+this.phase*3)
+    switch(this.outfit.prop){
+      case 'phone':return turn>.1?'phone':turn<-.45?'text':undefined
+      case 'glass':case 'camera':return turn>-.1?'look':undefined
+      case 'case':return turn>.72?'watch':undefined
+    }
+  }
+  private occupy(time:number,dt:number){
+    const want=this.habit(time),steady=(from:number,to:number,rate:number)=>dt?T.MathUtils.damp(from,to,rate,dt):to
+    // Lower the hands before starting something else.
+    if(want!==this.shown){
+      this.settle=steady(this.settle,0,8)
+      if(this.settle<.06||!dt){this.shown=want;if(!dt)this.settle=want?1:0}
+    }else this.settle=steady(this.settle,want?1:0,5)
+    const home=this.plan==='patrol'&&!this.moving&&this.seat>0
+    this.sitting=steady(this.sitting,home?1:0,5)
+    if(this.sitting<.004&&this.sitting>0)this.sitting=0
+    const umbrella=this.outfit.prop==='umbrella'&&(this.plan==='patrol'||this.plan==='errand'||this.plan==='return')
+    // Leaning back tips the whole body about the heels. One foot rests on the wall.
+    this.resting=steady(this.resting,this.wall&&this.plan==='patrol'&&!this.moving?1:0,4)
+    this.body.rotation.x=-.13*this.resting
+    if(this.resting>.01)this.prop(this.resting)
+    if(this.sitting)this.sit(this.sitting)
+    // Binoculars and cameras rise from the chest to the eyes.
+    if(this.outfit.prop==='glass'||this.outfit.prop==='camera'){
+      this.gear.position.copy(this.home.position);this.gear.quaternion.copy(this.home.rotation)
+    }
+    const s=this.settle*T.MathUtils.clamp(this.settle*1.2,0,1)
+    if(!this.aim&&(s>.01||umbrella))this.gesture(time,s,umbrella)
+    else if(s>.01){
+      const calm=this.shown==='talk'?.1:.05
+      this.head.rotateX(Math.sin(time*2.3+this.phase)*calm*s);this.head.rotateY(Math.sin(time*.8+this.phase)*.14*s)
+    }
+  }
+  private prop(k:number){
+    this.head.rotateX(.1*k)
+    this.body.updateMatrixWorld(true)
+    const across=new V(1,0,0).applyQuaternion(this.body.quaternion),parent=new T.Quaternion(),{thigh,calf}=this.legs[this.id%2]
+    for(const [bone,angle] of [[thigh,-.62],[calf,1.32]] as const){
+      bone.parent!.getWorldQuaternion(parent).invert()
+      bone.quaternion.premultiply(new T.Quaternion().setFromAxisAngle(across.clone().applyQuaternion(parent),angle*k));bone.updateMatrixWorld(true)
+    }
+  }
+  private sit(k:number){
+    this.body.updateMatrixWorld(true)
+    const across=new V(1,0,0).applyQuaternion(this.body.quaternion),q=new T.Quaternion(),parent=new T.Quaternion()
+    const tilt=(bone:T.Object3D,angle:number)=>{
+      bone.parent!.getWorldQuaternion(parent).invert()
+      bone.quaternion.premultiply(q.setFromAxisAngle(across.clone().applyQuaternion(parent),angle));bone.updateMatrixWorld(true)
+    }
+    const at=this.hips.getWorldPosition(new V()),forward=new V(0,0,1).applyQuaternion(this.body.quaternion)
+    at.y=T.MathUtils.lerp(at.y,this.seat+.115*this.scale,k);at.addScaledVector(forward,-.4*k)
+    this.hips.position.copy(this.hips.parent!.worldToLocal(at));this.hips.updateMatrixWorld(true)
+    const bend=(1.5+(this.id%3-1)*.05)*k
+    this.legs.forEach(({thigh,calf},i)=>{const out=(this.id+i)%3*.07*k;tilt(thigh,-bend);tilt(calf,bend-out)})
+    tilt(this.spine,-.09*k)
+  }
+  // Hands go where the activity needs them, measured from the chest or the head.
+  private gesture(time:number,k:number,umbrella:boolean){
+    this.body.updateMatrixWorld(true)
+    const turn=this.body.quaternion,chest=this.chest.getWorldPosition(new V()),t=time+this.phase*7
+    const from=(o:V3,base=chest)=>new V(...o).multiplyScalar(this.scale).applyQuaternion(turn).add(base)
+    const way=(o:V3)=>new V(...o).applyQuaternion(turn).normalize()
+    const [left,right]=this.arms
+    const put=(arm:Arm,to:T.Vector3,along:V3,palm:V3,amount=k)=>{
+      if(amount<.01)return
+      const now=arm.hand.getWorldPosition(new V()),held=arm.hand.getWorldQuaternion(new T.Quaternion())
+      this.reach(arm,now.lerp(to,amount))
+      const y=way(along),x=way(palm).multiplyScalar(arm.side);x.addScaledVector(y,-x.dot(y)).normalize()
+      this.turn(arm.hand,held.slerp(new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(x,y,new V().crossVectors(x,y))),amount))
+    }
+    const nod=(x:number,y=0)=>{this.head.rotateX(x*k);this.head.rotateY(y*k);this.head.updateMatrixWorld(true)}
+    if(umbrella)put(right,from([-.15,-.06,.25]),[.12,.05,1],[1,0,0],1)
+    // How far a cup or a cigarette is on its way to the mouth.
+    const sip=T.MathUtils.smoothstep(Math.sin(t*.55),.55,.85),free=!umbrella
+    const knees=()=>{if(this.sitting)put(left,from([.12,-.27,.3]),[-.05,-.15,1],[0,-1,0],k*this.sitting)}
+    switch(this.shown){
+      case 'phone':
+        nod(.05+Math.sin(t*1.9)*.03,-.12)
+        if(free)put(right,from([-.125,-.035,.075],this.head.getWorldPosition(new V())),[.22,.95,-.3],[1,.05,.1]);knees()
+        break
+      case 'text':
+        nod(.42,-.08)
+        if(free)put(right,from([-.09,-.07,.27]),[.3,.55,.6],[.1,.75,-.65]);knees()
+        break
+      case 'smoke':case 'drink':{
+        const mouth=this.head.getWorldPosition(new V()),smoke=this.shown==='smoke'
+        nod(-.12*sip,0)
+        if(free)put(right,from(smoke?[-.2,-.2,.16]:[-.17,-.13,.24]).lerp(from(smoke?[-.1,-.115,.16]:[-.085,-.075,.19],mouth),sip),
+          smoke?[.5,.2+.65*sip,.8-1.1*sip]:[.25,.1+.25*sip,1-.5*sip],smoke?[.6,-.2,-.6*sip-.2]:[1,0,-.2])
+        knees()
+        break
+      }
+      case 'arms':
+        nod(Math.sin(t*.7)*.05,Math.sin(t*.43)*.3)
+        put(left,from([-.075,-.045,.195]),[-1,.12,-.12],[0,0,-1]);put(right,from([.075,-.09,.175]),[1,.18,-.2],[0,0,-1])
+        break
+      case 'watch':
+        nod(.36,.16)
+        put(left,from([.03,-.03,.27]),[-1,.12,.12],[0,-1,-.2])
+        break
+      case 'look':{
+        const eyes=this.head.getWorldPosition(new V())
+        nod(.04,Math.sin(t*.31)*.35)
+        // The gear follows the head, so carry it there by the same amount.
+        const lift=from(this.outfit.prop==='camera'?[0,.045,.17]:[0,.05,.165],eyes),spin=turn.clone()
+        if(this.outfit.prop==='glass')spin.multiply(new T.Quaternion().setFromAxisAngle(X,-Math.PI/2))
+        const chestTurn=this.chest.getWorldQuaternion(new T.Quaternion()).invert()
+        this.gear.position.lerp(this.chest.worldToLocal(lift.clone()),k);this.gear.quaternion.slerp(chestTurn.multiply(spin),k)
+        put(left,lift.clone().add(way([.085,-.075,-.02]).multiplyScalar(.115)),[-.25,.75,.6],[-1,0,.2]);put(right,lift.clone().add(way([-.085,-.075,-.02]).multiplyScalar(.115)),[.25,.75,.6],[1,0,.2])
+        break
+      }
+      case 'talk':{
+        const beat=Math.sin(t*2.7)*.5+Math.sin(t*4.3+1)*.3,wide=.03*Math.sin(t*1.7)
+        nod(Math.sin(t*3.1)*.06,Math.sin(t*.9)*.12)
+        put(left,from([.17+wide,-.15+.055*beat,.24]),[-.2,.3,.9],[-.5,.8,.1]);if(free&&!this.carries)put(right,from([-.17-wide,-.13-.06*beat,.25]),[.2,.35,.9],[.5,.8,.1])
+        break
+      }
+      case 'listen':
+        nod(.05+.07*Math.max(0,Math.sin(t*2.1))**3,Math.sin(t*.5)*.08);knees()
+        break
+      case 'rest':
+        nod(.05+Math.sin(t*.4)*.06,Math.sin(t*.27)*.5);knees()
+        if(this.sitting&&free&&!this.carries)put(right,from([-.12,-.27,.3]),[.05,-.15,1],[0,-1,0],k*this.sitting)
+        break
+    }
+  }
+  private get carries(){return !!this.outfit.prop&&['cup','case','bag','cigarette','umbrella'].includes(this.outfit.prop)}
   private pose(){
     for(const arm of this.arms){
-      const holding=!!this.aim||arm.side<0&&!!this.outfit.prop&&this.outfit.prop!=='glass'
+      const holding=!!this.aim||arm.side<0&&!!this.outfit.prop&&!['glass','camera','none','cigarette'].includes(this.outfit.prop)
       arm.fingers.forEach(({bone,rest},i)=>{
         const bend=(this.aim?[1.05,1.15,.6]:holding?[.95,1.1,.7]:[.32,.42,.3])[i%3]+(i>>2)*.05
         const trigger=this.aim&&arm.side<0&&i<3?.35:1
@@ -351,7 +586,7 @@ export class Actor{
   }
 }
 export function cast(scene:T.Scene,people:People){
-  return [0,0,0,1,1,1,2,2,3,4,5,5,5,5].map((role,id)=>new Actor(role,scene,people,id))
+  return [0,0,0,1,1,1,2,2,3,4,5,5].map((role,id)=>new Actor(role,scene,people,id))
 }
 
 export function projectile(){

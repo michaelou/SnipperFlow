@@ -12,9 +12,15 @@ Progress lives in the current browser's local storage. The offline file and webs
 
 ## Play
 
-**Free Hunt** starts an untimed round. Choose six of ten marks. Orange helmets identify civilians. A civilian hit deducts $2,000 from the round, with the final payout floored at zero. Streaks, moving marks, distance, higher difficulties and perfect accuracy increase earnings. Pause and abandon to discard the current round.
+**Free Hunt** starts an untimed round. Choose six of ten marks. On Recruit, orange helmets identify civilians. On every other difficulty residents wear their own clothes, so scan a person before you fire. A civilian hit deducts $2,000 from the round, with the final payout floored at zero. Streaks, moving marks, distance, higher difficulties and perfect accuracy increase earnings. Pause and abandon to discard the current round.
 
 **People react.** The shot, a near miss, a falling body and a neighbour's shout all frighten people. Suspicious marks stop and look for you. Panicked marks run for real cover, wait, then come back or leave the area for good. Recruit marks always return. On Regular and Professional they escape after a second panic, and the two biggest bounties escape after the first. From Expert up, everyone who panics leaves. Civilians flee too, and never count as escapes. Pace your shots and pick isolated marks first.
+
+**Every location has residents.** Dock crews, office workers, traders, skiers, night owls, hotel guests and miners fill the space around the marks. They talk in groups, sit on benches, lean on cars and walls, phone, smoke, take photos and come and go through doorways. Rain brings out umbrellas. From Regular up, a bodyguard walks with the most valuable mark, and from Expert the second most valuable gets one too. Low, Medium, High and Ultra quality show 5, 8, 10 and 12 residents. High and Ultra also give people real shadows.
+
+**Streets are built from real parts.** Sedans, hatchbacks, SUVs, pickups, vans and taxis stand in different colours each round, and moving vehicles turn their wheels. Each location has its own buildings: brick, stone and glass blocks Downtown, log chalets on the mountain, plaster houses in the desert. Windows show furnished rooms behind the glass, and more of them light up in bad weather and at night. Awnings, balconies, fire escapes and signs are for show and stop no bullets.
+
+**Trees and hedges have real leaves.** Leafy trees line Downtown, cherry blossom joins them in the Neon District, snowy spruces stand at the Alpine Base, and palms grow in the desert and on the island. They sway a little and cast leafy shadows from Medium up. A dense crown still stops a round and hides whoever is behind it, while palm fronds do not.
 
 **Where you hit matters.** Head, neck and vital organ hits kill. Headshots pay 50% extra and heart shots 30%. Other hits wound: leg and gut wounds slow a mark down and leave a blood trail. Any second hit kills. A mark who bleeds out counts towards the goal for half the bounty. The AWM and Intervention kill with any torso hit, and the M82 kills with any hit.
 

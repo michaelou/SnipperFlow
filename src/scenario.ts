@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {car as build,drivable} from './cars'
 import {Model,pipe,cube,lamp} from './model'
 import {casefile,type Contract} from './content'
 import type {Actor} from './actors'
@@ -11,7 +12,8 @@ const rand=(a:number,b:number)=>a+Math.random()*(b-a)
 const pick=<X>(list:X[])=>list[Math.floor(Math.random()*list.length)]
 const time=(s:number)=>Math.floor(Math.max(0,s)/60)+':'+String(Math.floor(Math.max(0,s)%60)).padStart(2,'0')
 export type Stage={
-  scene:T.Scene,actors:Actor[],ground:Ground,solid:Solid,crowd:Crowd,origin:T.Vector3,mission:Contract,
+  // The regular cast follows the script. Everyone includes the residents.
+  scene:T.Scene,actors:Actor[],everyone:Actor[],ground:Ground,solid:Solid,crowd:Crowd,origin:T.Vector3,mission:Contract,
   cover:T.Object3D[],props:T.Mesh[],obstacles:T.Box3[],traffic:number[],long:boolean,
   tell(text:string,seconds?:number):void,sound(kind:'blast'|'drop'|'lock'|'debris',at?:T.Vector3):void,
   burst(at:T.Vector3,size:number):void,lose():void,spent():void,crush(a:Actor,from:T.Vector3):void
@@ -43,6 +45,9 @@ export class Scenario{
     // A scripted mark who has been scared never comes back.
     for(const a of this.targets)a.wary=true
   }
+  // Ground the script needs: around its props, and along the road the car takes.
+  busy(x:number,z:number){return this.spots.some(p=>Math.hypot(p.x-x,p.z-z)<5)||this.road!==undefined&&Math.abs(z-this.road)<3}
+  private road?:number
   isTarget(a:Actor){return this.targets.has(a)}
   private get pressure(){return this.s.mission.difficulty}
   private near(x:number,z:number){return this.s.ground.open(x,z)&&this.area(x,z)===this.main}
@@ -87,25 +92,9 @@ export class Scenario{
       if(this.near(px,pz)&&this.seen(px,pz))return {x:px,z:pz}
     }
   }
-  private vehicle(paint:number,van:boolean){
-    const m=new Model(),glass=0x1b2730,black=0x17181a
-    if(van){
-      m.box(0,1.15,0,5,1.5,2,paint);m.box(-.45,2.05,0,4,.5,1.96,paint);m.box(1.75,1.95,0,1.1,.62,1.86,glass)
-      m.box(2.05,1.6,0,1,.3,1.96,paint);m.box(-.6,1.3,1.01,2.3,.5,.02,0x9fa6a8);m.box(.62,1.35,1.01,.03,1.5,.02,black)
-    }else{
-      m.box(0,.68,0,4.9,.72,1.94,paint);m.box(-.25,1.25,0,2.9,.5,1.72,glass);m.box(-.3,1.52,0,2.5,.09,1.74,paint)
-      for(const x of [-1.1,.35])m.box(x,1.25,.87,.1,.5,.03,paint)
-      m.box(0,.72,.98,4.5,.05,.02,0xb9bdc0)
-    }
-    const end=van?2.5:2.45
-    for(const s of [-1,1]){
-      m.box(end+.01,van?.95:.76,s*.68,.04,.2,.42,0xffedc4,cube,lamp);m.box(-end-.01,van?1:.8,s*.72,.04,.22,.34,0xd0281c,cube,lamp)
-      for(const x of [-1.55,1.5]){m.part(x,.38,s*.93,.76,.24,.76,black,pipe)(Math.PI/2);m.part(x,.38,s*1.06,.42,.02,.42,0x8d9294,pipe)(Math.PI/2)}
-    }
-    return m.bake(true)
-  }
   private park(){
-    const p=this.find(5.4,2.4,1.9),van=this.vehicle(0xe9e6dc,true)
+    const p=this.find(5.4,2.4,1.9),van=new Model()
+    build('van',van,van,0,0,{color:0xe9e6dc,night:true});van.bake()
     van.position.set(p.x,0,p.z);this.s.scene.add(van);this.s.cover.push(van);this.s.ground.block(p.x,p.z,5,2,2.3)
     this.s.obstacles.push(new T.Box3(new V(p.x-2.5,0,p.z-1),new V(p.x+2.5,2.3,p.z+1)))
     return p
@@ -220,14 +209,14 @@ export class Scenario{
       if(!best||rank<best.rank)best={x:stop,z,side,rank}
     }
     const stop=best??{x:0,z:long?-345:-52,side:1,rank:0},door=new V(stop.x,0,stop.z+1.95)
-    this.spots.push(stop)
+    this.spots.push(stop);this.road=stop.z
     const dest=this.find(3,2,1,(x,z)=>{const d=Math.hypot(x-stop.x,z-stop.z);return d>8&&d<24})
-    const car=this.vehicle(0x14161a,false)
+    const {model:car,roll}=drivable('sedan',{color:0x14161a,night:true},true)
     if(stop.side>0)car.rotation.y=Math.PI
     car.position.set(stop.side*edge,0,stop.z);car.visible=false;scene.add(car);cover.push(car)
     vip.alive=false;vip.gone=true;vip.body.visible=vip.shadow.visible=false
     let stage=0,until=22,from=0
-    const drive=(u:number)=>car.position.x=T.MathUtils.lerp(stop.side*edge,stop.x,u)
+    const drive=(u:number)=>{const x=car.position.x=T.MathUtils.lerp(stop.side*edge,stop.x,u);roll(-stop.side*x)}
     const length=Math.abs(stop.side*edge-stop.x)/8.5
     this.clues=['Wait for the car','A scare sends them back to it']
     guards.forEach((g,i)=>this.visit(g,()=>stage>1?this.beside(dest.x,dest.z,1.5,i*3+1):undefined,new V(dest.x,0,dest.z),0))
@@ -355,7 +344,7 @@ export class Scenario{
     this.s.crowd.startle(h.at,1.3)
   }
   private harm(at:T.Vector3,radius:number,quiet=false){
-    for(const a of this.s.actors)if(a.alive&&Math.hypot(a.body.position.x-at.x,a.body.position.z-at.z)<radius)this.s.crush(a,at)
+    for(const a of this.s.everyone)if(a.alive&&Math.hypot(a.body.position.x-at.x,a.body.position.z-at.z)<radius)this.s.crush(a,at)
     if(!quiet)this.s.crowd.startle(at,2.4)
   }
   update(dt:number){
