@@ -35,6 +35,8 @@ export class Gore{
   private mist:{sprite:T.Sprite,v:T.Vector3,age:number,life:number,size:number}[]
   private pools:{mesh:T.Mesh,grow:T.IUniform<number>,size:number}[]=[]
   private bleeding:{wounds:T.Vector4[],age:number,body:T.Object3D,pool:boolean}[]=[]
+  // How high the floor is under a point.
+  floor=(_x:number,_y:number,_z:number)=>0
   private next=0
   private chip=0
   private stain=0
@@ -138,11 +140,11 @@ export class Gore{
   settle(body:T.Object3D){
     if(this.level)this.bleeding.push({wounds:[new T.Vector4(0,1.2),new T.Vector4(0,1.2)],age:0,body,pool:true})
   }
-  private land(p:T.Vector3,v:T.Vector3,size:number){
+  private land(p:T.Vector3,v:T.Vector3,size:number,base:number){
     const mesh=this.stains[this.stain%4],i=(this.stain++>>2)%110,speed=Math.hypot(v.x,v.z)
     const w=size*rand(16,34)+.014
     this.q.setFromAxisAngle(up,Math.atan2(v.x,v.z))
-    this.m.compose(this.s.set(p.x,.05+(this.stain%60)*.00008,p.z),this.q,new V(w,1,w*Math.min(2.6,1+speed*.28)))
+    this.m.compose(this.s.set(p.x,base+.05+(this.stain%60)*.00008,p.z),this.q,new V(w,1,w*Math.min(2.6,1+speed*.28)))
     mesh.setMatrixAt(i,this.m);mesh.instanceMatrix.needsUpdate=true
   }
   update(dt:number){
@@ -152,7 +154,8 @@ export class Gore{
       if(!d.live)return
       d.v.y-=9.81*dt;d.v.multiplyScalar(1-Math.min(.5,dt*.9))
       d.p.addScaledVector(d.v,dt)
-      if(d.p.y<.05){
+      const base=this.floor(d.p.x,d.p.y,d.p.z)
+      if(d.p.y<base+.05){
         d.live=false;this.m.makeScale(0,0,0)
       }else{
         const speed=d.v.length(),long=Math.min(5,1+speed*.55)
@@ -160,15 +163,16 @@ export class Gore{
         this.m.compose(d.p,this.q,scale.set(d.size/Math.sqrt(long),d.size*long,d.size/Math.sqrt(long)))
       }
       this.beads.setMatrixAt(i,this.m)
-      if(!d.live&&d.size>.0026)this.land(d.p,d.v,d.size)
+      if(!d.live&&d.size>.0026)this.land(d.p,d.v,d.size,base)
     })
     this.beads.instanceMatrix.needsUpdate=true
     const turn=new T.Quaternion(),axis=new V()
     this.chips.forEach((c,i)=>{
       if(!c.live)return
       c.v.y-=9.81*dt;c.p.addScaledVector(c.v,dt)
-      if(c.p.y<.055){
-        c.p.y=.055;c.v.set(c.v.x*.4,-c.v.y*.25,c.v.z*.4);c.spin.multiplyScalar(.4)
+      const base=this.floor(c.p.x,c.p.y,c.p.z)
+      if(c.p.y<base+.055){
+        c.p.y=base+.055;c.v.set(c.v.x*.4,-c.v.y*.25,c.v.z*.4);c.spin.multiplyScalar(.4)
         if(Math.abs(c.v.y)<.12)c.live=false
       }
       const rate=c.spin.length()
@@ -190,11 +194,14 @@ export class Gore{
       if(before>6)continue
       const flow=1-Math.exp(-b.age*1.5)
       b.wounds[0].w=.014+.09*flow;b.wounds[1].w=.024+.15*flow
-      if(b.pool&&before<.85&&b.age>=.85){
-        const at=(b.body.getObjectByName(b.wounds[1].y>1.5?'head':'chest')??b.body).getWorldPosition(new V())
+      if(b.pool&&b.age>=.85){
+        const at=(b.body.getObjectByName(b.wounds[1].y>1.5?'head':'chest')??b.body).getWorldPosition(new V()),base=this.floor(at.x,at.y,at.z)
+        // Still in the air. The pool waits for the landing.
+        if(at.y>base+1.5)continue
+        b.pool=false
         const pool=this.pools.reduce((a,p)=>!p.mesh.visible&&a.mesh.visible?p:a)
-        pool.size=rand(.95,1.45);pool.grow.value=.001
-        pool.mesh.position.set(at.x,.0505,at.z);pool.mesh.rotation.y=Math.random()*6
+        pool.size=rand(.95,1.45)*(b.body.userData.narrow&&base?.5:1);pool.grow.value=.001
+        pool.mesh.position.set(at.x,base+.0505,at.z);pool.mesh.rotation.y=Math.random()*6
         pool.mesh.scale.set(pool.size*rand(.85,1.2),1,pool.size);pool.mesh.visible=true
       }
     }

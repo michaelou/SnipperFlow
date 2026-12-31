@@ -11,7 +11,7 @@ function fresh(){
     cash:0,total:0,best:0,kills:0,shots:0,missions:0,wins:0,civilians:0,
     timed:false,camera:'valuable',volume:60,muted:false,sensitivity:100,assist:true,radio:true,
     version:3,xp:0,gun:0,owned:[0],tiers:zeros(10),purchased:zeros(10),slots:[null,null,null] as (Kit|null)[],
-    daily:'',ratings:zeros(30),records:zeros(30),mapBest:zeros(7),modes:zeros(11),mastery:zeros(8),
+    daily:'',ratings:zeros(30),records:zeros(30),mapBest:zeros(7),modes:zeros(12),mastery:zeros(8),
     perfect:0,moving:0,far:0,streak:0,broken:0,dailies:0,rangeBest:0,expert:0,headshots:0,waves:0,
     map:0,difficulty:1,climate:1,mode:0,angle:0,duration:1,shake:1,quality:2,gore:2
   }
@@ -24,12 +24,12 @@ export function decode(input:unknown):Profile{
   const src=input as Record<string,unknown>,p=fresh()
   if(src.version!==3&&(!Array.isArray(src.gear)||src.version!==undefined))return fail()
   for(const key of ['cash','total','kills','shots','missions','wins','civilians','best'])if(!bounded(src[key]))return fail()
-  const limits:Record<string,number>={volume:100,sensitivity:200,gun:7,map:6,difficulty:4,climate:5,mode:10,angle:4,duration:2,shake:2,quality:3,gore:2}
+  const limits:Record<string,number>={volume:100,sensitivity:200,gun:7,map:6,difficulty:4,climate:5,mode:11,angle:4,duration:2,shake:2,quality:3,gore:2}
   for(const key of Object.keys(p) as (keyof Profile)[]){
     const base=p[key]
     let value=src[key]
     // Older saves hold fewer locations and contract types.
-    if(Array.isArray(value)&&(key==='mapBest'&&value.length===6||key==='modes'&&value.length===7))
+    if(Array.isArray(value)&&(key==='mapBest'&&value.length===6||key==='modes'&&(value.length===7||value.length===11)))
       value=[...value,...zeros((base as number[]).length-value.length)]
     if(value===undefined||key==='slots')continue
     if(typeof base==='number'&&!bounded(value,limits[key]))return fail()
@@ -98,6 +98,7 @@ export function awards(){
     ['Collector','Own all rifles',c.owned.length,8],['Test pilot','Clear the range in ten shots',Number(c.rangeBest===10),1],
     ['Headhunter','Land 25 headshots',c.headshots,25],['Holdout','Reach wave 5 in Endless',c.waves,5],
     ['Detective','Identify three unknown marks',c.modes[7],3],['Bad luck','Stage three accidents',c.modes[10],3],
+    ['Negotiator','Free three hostages',c.modes[11],3],
     ['Demolition','Break 15 props',c.broken,15],['On call','Finish a daily contract',c.dailies,1],
     ['All terrain','Earn a payout on all six campaign maps',maps,6],['Expert','Win on Expert or Elite',c.expert,1],
     ['Star player','Earn 45 stars',stars,45],['Completionist','Earn all 90 stars',stars,90]

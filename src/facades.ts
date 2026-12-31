@@ -1,4 +1,5 @@
 import * as T from 'three'
+import type {Perch} from './perch'
 import {Model,cube,lamp,oval,pipe} from './model'
 import type {Garden} from './plants'
 
@@ -150,7 +151,12 @@ export type Place={id:number,night:boolean,dim:boolean}
 type Side={turn:number,box(u:number,y:number,out:number,w:number,h:number,d:number,color:number,shape?:T.BufferGeometry,mat?:T.Material):void,pane(u:number,y:number,w:number,h:number,film?:Film,out?:number):void,width:number,front:boolean}
 const W=15.7,D=10
 // `yard` stops bullets and people. `extra` only adds detail to look at.
-export function building(yard:Model,extra:Model,garden:Garden,x:number,z:number,floors:number,place:Place,index:number,door?:number){
+export function building(yard:Model,extra:Model,garden:Garden,x:number,z:number,floors:number,place:Place,index:number,door?:number):Perch[]{
+  const perches:Perch[]=[],face=z+D/2,wall=new T.Box3(new T.Vector3(x-W/2,0,z-D/2),new T.Vector3(x+W/2,floors*3.6,face))
+  // A balcony, given its middle, width and depth, the height of its floor and where people may stand.
+  const balcony=(u:number,w:number,depth:number,y:number,rail:number,walk:[number,number],out:number,exit:number)=>
+    perches.push({kind:'balcony',y,slab:[x+u-w/2,x+u+w/2,face,face+depth],walk:[x+walk[0],x+walk[1],face+out],door:{x:x+exit,z:face+.12},wall,
+      rail:new T.Box3(new T.Vector3(x+u-w/2,y,face+depth-.1),new T.Vector3(x+u+w/2,y+rail,face+depth))})
   const {id,night}=place,h=floors*3.6,ice=id===3,desert=id===2,neon=id===4,island=id===5,city=id===1
   const chance=neon?.62:night?.5:place.dim?.3:.08,light=night||neon?1.15:place.dim?.75:.5
   const lit=()=>Math.random()<chance?light*rand(.6,1.15):0
@@ -171,6 +177,11 @@ export function building(yard:Model,extra:Model,garden:Garden,x:number,z:number,
     s.pane(u,y,w,t,film)
     for(const k of [-1,1]){s.box(u+k*(w/2+.04),y,.06,.09,t+.16,.12,frame);s.box(u,y+k*(t/2+.04),.06,w+.16,.09,.12,frame)}
   }
+  // The way out onto a balcony, over a window.
+  const exit=(s:Side,u:number,y:number,color:number)=>{
+    s.pane(u,y+1.08,1,2.1,{lit:lit()},.13);for(const k of [-1,1])s.box(u+k*.55,y+1.1,.1,.12,2.2,.14,color)
+    s.box(u,y+2.2,.1,1.22,.12,.14,color);s.box(u+.36,y+1.02,.16,.05,.16,.05,0xb9bdc0)
+  }
   const entrance=(s:Side,u:number,color:number)=>{
     s.pane(u,1.24,1.5,2.3,{lit:light*.8});for(const k of [-1,1])s.box(u+k*.82,1.25,.09,.16,2.5,.2,color)
     s.box(u,2.5,.09,1.8,.16,.2,color);s.box(u,1.24,.05,.05,2.3,.06,color);for(const k of [-1,1])s.box(u+k*.12,1.15,.1,.035,.6,.05,0xb9bdc0)
@@ -182,7 +193,8 @@ export function building(yard:Model,extra:Model,garden:Garden,x:number,z:number,
     for(let j=0;j<floors;j++){
       const y=j*3.6+1.9,ground=!j
       for(const [i,u] of bays.entries()){
-        if(ground&&Math.abs(u-way)<1.45)continue
+        // Leave room for the entrance, and for the door onto a balcony.
+        if(ground&&Math.abs(u-way)<1.45||j&&s.front&&(ice||island)&&Math.abs(u)<.1)continue
         if(ground&&(city||neon)){
           // Shop windows to the street, with a plinth under the glass.
           s.pane(u,1.55,1.98,2.1,{lit:Math.max(lit(),neon||night||s.front&&Math.random()<.7?light:0),homes:false});s.box(u,.27,.08,2.05,.5,.16,metal);for(const k of [-1,1])s.box(u+k*1.03,1.5,.07,.08,2.3,.14,metal);s.box(u,2.65,.07,2.1,.1,.14,metal)
@@ -216,12 +228,14 @@ export function building(yard:Model,extra:Model,garden:Garden,x:number,z:number,
       if(neon&&s.front)s.box(0,top-.24,.28,s.width,.07,.05,(j+index)%2?0x16e9ff:0xff1a94,cube,lamp)
       if(island&&(s.front||j)){
         s.box(0,top-.1,s.front?.95:.35,s.width+.5,.24,s.front?1.9:.7,accent)
-        if(s.front&&j+1<floors){s.pane(0,top+.52,s.width,.9,{tint:0x9fc4c6,lit:0},1.82);s.box(0,top+1,1.82,s.width,.06,.07,0xd9dcdc);for(const u of [-7,-3.5,0,3.5,7])s.box(u,top+.5,1.8,.05,1,.05,0xd9dcdc)}
+        if(s.front&&j+1<floors){s.pane(0,top+.52,s.width,.9,{tint:0x9fc4c6,lit:0},1.82);s.box(0,top+1,1.82,s.width,.06,.07,0xd9dcdc);for(const u of [-7,-3.5,0,3.5,7])s.box(u,top+.5,1.8,.05,1,.05,0xd9dcdc)
+          exit(s,0,top+.02,0xffffff);balcony(0,s.width+.5,1.9,top+.02,1,[-6.4,6.4],1,0)}
       }
       if(ice&&s.front&&j+1<floors){
         s.box(0,top-.05,.6,13.4,.16,1.2,0x5b3f2b);s.box(0,top+.95,1.14,13.4,.1,.1,0x6b4a32);s.box(0,top+1.03,1.14,13.4,.07,.16,0xf4f8fd)
         for(let u=-6.6;u<=6.6;u+=.3)s.box(u,top+.45,1.14,.09,.95,.05,0x6b4a32)
         for(const u of [-6.4,-2.1,2.1,6.4])s.box(u,top-.45,.5,.14,.14,1.1,0x4a3222)
+        exit(s,0,top+.03,0x4a3222);balcony(0,13.4,1.2,top+.03,1.05,[-5.8,5.8],.62,0)
       }
     }
     if(way!==99)entrance(s,way,city?accent:neon?0x20242f:desert?0x5b3d26:ice?0x4a3222:0x6d5138)
@@ -248,6 +262,8 @@ export function building(yard:Model,extra:Model,garden:Garden,x:number,z:number,
           for(const k of [-1.83,1.83])for(const t of [.5,1.02])s.box(u+k,y+t,.75,.035,.035,1.2,iron)
           if(j>1)for(const o of [.55,1]){const from=new T.Vector3(x+u-1.4,y,z+D/2+o),to=new T.Vector3(x+u+1.4,y-3.6,z+D/2+o);extra.beam(from.toArray(),to.toArray(),.07,iron)}
           if(j>1)for(let k=1;k<12;k++)s.box(u-1.4+k*.233,y-k*.3,.78,.22,.03,.5,iron)
+          // The stairs from the floor above leave room to stand at one end.
+          balcony(u,3.7,1.35,y+.03,1.02,[u-1.35,j+1<floors?u-.35:u+1.3],.75,u-.7)
         }
       }
     }
@@ -267,9 +283,17 @@ export function building(yard:Model,extra:Model,garden:Garden,x:number,z:number,
     yard.box(x-3.4,h+3,z-1.5,1.1,3,1.1,0x77736c,cube);extra.box(x-3.4,h+4.6,z-1.5,1.3,.22,1.3,0xf1f6fc)
     const ice=new T.ConeGeometry(.5,1,6).rotateX(Math.PI)
     for(const s of [-1,1])for(let k=-5.4;k<5.5;k+=.42){const t=rand(.2,.75);extra.box(x+s*8.35,h-.12-t/2,z+k,.09,t,.09,0xdfeefa,ice)}
-    return
+    return perches
   }
   const rim=desert?tone:accent
+  // Marks walk along the front of a flat roof and leave through a stair hut.
+  const roof=(from:number,to:number,out:number,u:number,v:number)=>
+    perches.push({kind:'roof',y:h+.08,slab:[x-W/2,x+W/2,z-D/2,face],walk:[x+from,x+to,z+out],door:{x:x+u,z:z+v},
+      rail:new T.Box3(new T.Vector3(x-W/2,h,face-.13),new T.Vector3(x+W/2,h+.64,face+.17))})
+  const hut=(u:number,v:number,color:number)=>{
+    yard.box(x+u,h+1.2,z+v,1.8,2.3,1.8,color);extra.box(x+u,h+2.4,z+v,2,.12,2,0x33373a)
+    extra.box(x+u,h+1.05,z+v+.92,.9,1.9,.05,0x2b3034);extra.box(x+u+.32,h+1,z+v+.96,.05,.16,.05,0xb9bdc0)
+  }
   for(const k of [-1,1]){yard.box(x,h+.32,z+k*(D/2+.02),W+.5,.64,.3,rim);yard.box(x+k*(W/2+.02),h+.32,z,.3,.64,D+.3,rim)}
   yard.box(x,h+.04,z,W-.1,.08,D-.1,desert?0xb8916a:0x55585b)
   if(city&&style!=='glass')for(let u=-7.4;u<=7.4;u+=.62)extra.box(x+u,h-.12,z+D/2+.2,.24,.26,.3,accent)
@@ -277,7 +301,8 @@ export function building(yard:Model,extra:Model,garden:Garden,x:number,z:number,
     for(const k of [-1,1])for(const q of [-1,1])extra.box(x+k*3.4,h+1.5,z+q*2.4,.16,2.4,.16,0x8a5f38)
     for(let k=-9;k<=9;k++)extra.box(x+k*.42,h+2.75,z,.09,.16,5.6,0x9a6c40)
     for(let k=0;k<9;k++)garden.shrub(x-6.6+k*1.65,h+.5,z+D/2-.4,rand(.5,.75),k%3===1)
-    return
+    hut(5.6,-3,tone);roof(-6,6,3.5,5.6,-1.9)
+    return perches
   }
   const unit=(ux:number,uz:number)=>{
     yard.box(x+ux,h+.75,z+uz,2,1.2,1.4,0x9aa09f);for(let k=0;k<6;k++)extra.box(x+ux,h+.36+k*.15,z+uz+.71,1.8,.05,.04,0x53595b)
@@ -288,11 +313,14 @@ export function building(yard:Model,extra:Model,garden:Garden,x:number,z:number,
     const tx=x+3.6;for(const a of [-1,1])for(const b of [-1,1])extra.box(tx+a*.85,h+1,z-1+b*.85,.14,2,.14,0x3a3027)
     yard.box(tx,h+3.1,z-1,2.5,2.4,2.5,desert?0x6f665a:0x6b4a33,pipe);for(let i=0;i<4;i++)extra.box(tx,h+2.15+i*.62,z-1,2.56,.07,2.56,0x2b2a28,pipe)
     yard.box(tx,h+4.65,z-1,2.8,.8,2.8,desert?0x8a8072:0x3e4245,new T.ConeGeometry(.5,1,18))
+    hut(1.3,-3,desert?tone:0x6f675c);roof(desert?-4.6:-6.4,6.4,4.1,1.3,-1.9)
   }else{
     yard.box(x+3.8,h+1.3,z-2,3,2.5,2.6,style==='glass'?0x6a7378:tone);extra.box(x+3.8,h+2.6,z-2,3.2,.14,2.8,0x33373a)
     extra.box(x+3.3,h+1.05,z-.68,.9,1.9,.05,0x2b3034)
+    roof(-6.4,6.4,4.1,3.3,-.5)
   }
   extra.box(x+6.4,h+2.6,z+1,.07,4.6,.07,0x2b2e31,pipe);for(let k=0;k<3;k++)extra.box(x+6.4,h+3.6+k*.5,z+1,1.3-k*.3,.045,.045,0x2b2e31)
   if(city||neon)extra.box(x+6.4,h+4.95,z+1,.16,.16,.16,0xff5a36,cube,lamp)
   if(desert){const dish=new T.SphereGeometry(.5,16,6,0,7,0,1.1);extra.part(x-6.2,h+1.3,z+3.6,1.5,1.5,1.5,0xd8d5cc,dish)(1.9,.4);extra.box(x-6.2,h+.75,z+3.4,.07,1.2,.07,0x3a3e42)}
+  return perches
 }

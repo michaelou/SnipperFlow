@@ -18,7 +18,9 @@ Progress lives in the current browser's local storage. The offline file and webs
 
 **Every location has residents.** Dock crews, office workers, traders, skiers, night owls, hotel guests and miners fill the space around the marks. They talk in groups, sit on benches, lean on cars and walls, phone, smoke, take photos and come and go through doorways. Rain brings out umbrellas. From Regular up, a bodyguard walks with the most valuable mark, and from Expert the second most valuable gets one too. Low, Medium, High and Ultra quality show 5, 8, 10 and 12 residents. High and Ultra also give people real shadows.
 
-**Streets are built from real parts.** Sedans, hatchbacks, SUVs, pickups, vans and taxis stand in different colours each round, and moving vehicles turn their wheels. Each location has its own buildings: brick, stone and glass blocks Downtown, log chalets on the mountain, plaster houses in the desert. Windows show furnished rooms behind the glass, and more of them light up in bad weather and at night. Awnings, balconies, fire escapes and signs are for show and stop no bullets.
+**Streets are built from real parts.** Sedans, hatchbacks, SUVs, pickups, vans and taxis stand in different colours each round, and moving vehicles turn their wheels. Each location has its own buildings: brick, stone and glass blocks Downtown, log chalets on the mountain, plaster houses in the desert. Windows show furnished rooms behind the glass, and more of them light up in bad weather and at night. Awnings, balcony railings, fire escapes and signs stop no bullets.
+
+**Look up.** In every free-choice mode, one to three marks stand above the street: on roofs, on chalet and villa balconies, and on Downtown fire escapes. A roof edge hides their legs. Frighten them and they slip inside through the nearest door, then come back out or get away for good. Nobody in the street notices a body on a roof, but some marks go over the railing, and everyone notices that. The Harbor and Copper Canyon keep all marks on the ground.
 
 **Trees and hedges have real leaves.** Leafy trees line Downtown, cherry blossom joins them in the Neon District, snowy spruces stand at the Alpine Base, and palms grow in the desert and on the island. They sway a little and cast leafy shadows from Medium up. A dense crown still stops a round and hides whoever is behind it, while palm fronds do not.
 
@@ -39,7 +41,7 @@ Progress lives in the current browser's local storage. The offline file and webs
 | Neon District | 15 | Elite |
 | Private Island | 20 | Elite |
 
-Copper Canyon opens at level 5 for contracts in any mode. It has no campaign missions.
+Copper Canyon opens at level 5 for contracts in any mode except Hostage Rescue. It has no campaign missions.
 
 **Contracts** lets you choose a location, difficulty, weather and mode. Bounty Hunter tracks your payout. Most Wanted names a specific person. Against the Clock has a deadline and 25% completion bonus. Silent Contract quiets every rifle, though the magnums and the M82 can still be heard. A mark who panics stops to raise the alarm, and you have 4.5 seconds to prevent it. A raised alarm or a civilian hit ends the contract. Perfect Shot gives one round per required mark. Endless sends waves that get harder each time, with 15 more rounds per wave (10 on Elite). Pause and choose **Bank hunt** to collect everything. Three escapes or an empty rifle end the hunt and halve the payout. The daily contract changes at midnight UTC and pays its bonus once per day, even on a location you have yet to unlock.
 
@@ -49,6 +51,7 @@ Copper Canyon opens at level 5 for contracts in any mode. It has no campaign mis
 - **The Meeting** brings two unnamed people together at a white van. They talk, then split up. Take both. When one falls, the other tries to get away.
 - **Arrival** drives a passenger in. They step out, stay a while, then ride out again. Scare them and they run for the car early.
 - **Staged Accident** forbids bullets in people. Shoot a hanging load while the mark stands under it, or the fuel drums while they stand close. You have two loads and one fuel store, and workers share the same ground.
+- **Hostage Rescue** puts a gunman behind a hostage. The gunman leans out for a look now and then, for less time on harder levels. Fire while the head is clear, and make it count: a gunman who is only wounded shoots the hostage. So does one who runs out of patience, and near misses use that up faster. Not offered at Copper Canyon.
 
 **Weather changes the job.** Heavy rain halves how well people hear a shot, and thunder hides it completely: lightning strikes every 17 seconds, and the screen tells you when to fire. Snow softens shots and shortens sight a little. In fog, people notice a body only from close by. At night they barely notice one in the dark, so shoot out the lamps first.
 

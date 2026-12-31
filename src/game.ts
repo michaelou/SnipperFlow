@@ -1,6 +1,6 @@
 import {clone} from 'three/addons/utils/SkeletonUtils.js'
 import {Fall} from './fall'
-import {type Contract,type Kit,type Region,type Injury,equipment,objective,evaluate,progress,injury,limit,maps,visions,difficulties,scripted,rewards,muffle,sight,thunder,storm} from './content'
+import {type Contract,type Kit,type Region,type Injury,equipment,objective,evaluate,progress,injury,limit,maps,visions,difficulties,scripted,rescue,rewards,muffle,sight,thunder,storm} from './content'
 import {Ground} from './ground'
 import {Solid} from './solid'
 import {Sway} from './sway'
@@ -16,6 +16,7 @@ import {FlightLens} from './flight'
 import {world,dispose,plates} from './world'
 import {cast,projectile,lanes,type Actor,type People} from './actors'
 import {Locals} from './locals'
+import {support} from './perch'
 import {Life} from './life'
 import {optics} from './optics'
 import {$,cash,pad,clock,career,type Result} from './profile'
@@ -260,6 +261,7 @@ export class Game{
     origin.y=this.port.long?60:20
     this.camera.far=this.port.long?2200:1000
     this.solid=new Solid(this.port.yard)
+    this.gore.floor=this.floor
     await step(.19,'Loading your rifle')
     this.rifle=new Rifle(this.port.sky,this.spec)
     ambience(m.map,m.weather,this.spec.gun)
@@ -273,7 +275,7 @@ export class Game{
     await this.prepare(step)
     await step(.97,'Sending people out')
     this.result={kills:0,shots:0,score:0,civilians:0,time:0,streak:0,ids:[],moving:0,far:0,broken:0,reason:'',won:false,
-      escaped:[],headshots:0,wave:Number(m.mode===6),alarm:false,targets:0,wrong:0,lost:false,exposed:false,spent:false}
+      escaped:[],headshots:0,wave:Number(m.mode===6),alarm:false,targets:0,wrong:0,lost:false,exposed:false,spent:false,taken:false}
     this.scenario=undefined;this.stormy=0
     this.port.update(0);this.port.dust(2)
     this.wave()
@@ -308,7 +310,7 @@ export class Game{
       expired:a=>this.expire(a),
       calling:a=>{this.notify(a.identity+' is raising the alarm',2.4);sound('lock')},
       drip:a=>{
-        const at=a.chest.getWorldPosition(new V());at.y*=a.wounded?.region==='leg'?.6:.9
+        const at=a.chest.getWorldPosition(new V());at.y=a.level+(at.y-a.level)*(a.wounded?.region==='leg'?.6:.9)
         this.gore.spray(at,new V(0,-1,0),.5,5,.6)
       }
     })
@@ -321,7 +323,7 @@ export class Game{
     return new Scenario({scene:this.scene,actors:this.regulars,everyone:this.actors,ground:this.ground,solid:this.solid,crowd,origin,mission:this.mission,
       cover:port.cover,props:port.props,obstacles:port.obstacles,traffic:port.traffic,long:!!port.long,
       tell:(text,seconds)=>this.notify(text,seconds),sound:(kind,at)=>sound(kind,1,at?lag(at):0),
-      burst:(at,size)=>port.burst(at,size),lose:()=>{result.lost=true},spent:()=>{result.spent=true},crush:(a,from)=>this.crush(a,from)})
+      burst:(at,size)=>port.burst(at,size),lose:()=>{result.lost=true},spent:()=>{result.spent=true},crush:(a,from)=>this.crush(a,from),execute:(a,from)=>this.execute(a,from)})
   }
   private advance(){
     const r=this.result
@@ -466,6 +468,46 @@ export class Game{
       }
       positions.splice(index,1)
     }
+    this.elevate()
+  }
+  // Send a few marks up to a roof or a balcony, where the player can see all of their walk.
+  private elevate(){
+    const {port,mission,regulars}=this
+    if(!port.perches?.length||mission.range||mission.mode>=scripted)return
+    const clear=(x:number,y:number,z:number)=>Math.abs(x/z)<.62&&[1.15,1.6].every(up=>this.solid.cast(origin,new V(x,y+up,z))===undefined)
+    // Palm fronds stop no bullets, but they hide whoever is behind them.
+    const veiled=(x:number,y:number,z:number)=>port.fronds?.some(p=>p.z>z&&Math.abs(p.x-x*p.z/z)<2.3&&Math.abs(p.y-.4-origin.y-(y+1.3-origin.y)*p.z/z)<1.7)
+    // Try a few places on each one, since trees and chimneys block some of them.
+    const free=port.perches.flatMap(perch=>Array.from({length:5},()=>{
+      const [x0,x1,z]=perch.walk,range=Math.min((x1-x0)/2,perch.kind==='roof'?2+Math.random()*1.6:1.2+Math.random()*1.4),x=x0+range+Math.random()*(x1-x0-2*range)
+      const steps=[-1,-.5,0,.5,1].map(k=>x+k*range)
+      return {perch,x,range,hidden:steps.every(at=>clear(at,perch.y,z))?steps.filter(at=>veiled(at,perch.y,z)).length+Math.random()*.9:9}
+    }).sort((a,b)=>a.hidden-b.hidden)[0]).filter(f=>f.hidden<3).sort((a,b)=>b.hidden-a.hidden)
+    // Guards and the people they walk with stay in the street. The lookout likes a view.
+    const pool=[0,1,4,5,6,7].sort(()=>Math.random()-.5),wanted=mission.wanted
+    if(Math.random()<.6)pool.sort((a,b)=>Number(b===1)-Number(a===1))
+    if(wanted!==undefined&&Math.random()<.5){const i=pool.indexOf(wanted);if(i>=0)pool.splice(i,1);pool.unshift(wanted)}
+    for(const id of pool.slice(0,[1,1,2,2,3][this.difficulty])){
+      const spot=free.pop()
+      if(!spot)return
+      // One person to a building.
+      for(let i=free.length;i--;)if(Math.abs(free[i].x-spot.x)<9)free.splice(i,1)
+      regulars[id].mount(spot.perch,spot.x,spot.range)
+      regulars[id].body.userData.narrow=spot.perch.kind==='balcony'
+    }
+  }
+  private floor=(x:number,y:number,z:number)=>support(this.port.perches,x,y,z)
+  // A body that went over the railing reaches the street, in front of everyone there.
+  private thud(a:Actor){
+    if(!a.over||a.landed)return
+    const at=a.chest.getWorldPosition(new V())
+    if(at.y>.7)return
+    a.landed=true;sound('drop',.8,this.flight?0:lag(at));this.crowd?.startle(at,1.6)
+  }
+  // Half of those shot at a railing go over it, unless another building stands right in front.
+  private topple(mark:Actor){
+    const {perch}=mark,x=mark.body.position.x
+    mark.over=!!perch&&Math.random()<.5&&!this.port.perches!.some(({slab:[x0,x1,back]})=>back>perch.slab[3]-.1&&back<perch.slab[3]+9&&x>x0-2&&x<x1+2)
   }
   bank(){
     if(this.flight)this.endFlight()
@@ -667,7 +709,7 @@ export class Game{
     for(const mark of this.actors){
       if(!mark.alive)continue
       const p=mark.body.position,s=reach(r.path,origin,Math.hypot(p.x-origin.x,p.z-origin.z))
-      if(!s||first&&s.t>first.t||Math.hypot(s.x-p.x,s.z-p.z,s.y-1)>2.4+4*s.t)continue
+      if(!s||first&&s.t>first.t||Math.hypot(s.x-p.x,s.z-p.z,s.y-p.y-1)>2.4+4*s.t)continue
       const undo=mark.remember()
       this.advanceActor(mark,s.t)
       const shot=this.touch(mark,r)
@@ -712,7 +754,7 @@ export class Game{
   private done(r:Round){this.rounds.splice(this.rounds.indexOf(r),1);this.spend(r)}
   // A spotter's correction, relative to the middle of the chest.
   private callout(s:Vec,a:Actor){
-    const p=a.body.position,n=Math.hypot(p.x,p.z),up=s.y-1.2,right=((s.x-p.x)*-p.z+(s.z-p.z)*p.x)/n
+    const p=a.body.position,n=Math.hypot(p.x,p.z),up=s.y-p.y-1.2,right=((s.x-p.x)*-p.z+(s.z-p.z)*p.x)/n
     const part=(v:number,plus:string,minus:string)=>Math.abs(v)<.1?'':Math.abs(v).toFixed(1)+' m '+(v>0?plus:minus)
     return [part(up,'high','low'),part(right,'right','left')].filter(Boolean).join(', ')
   }
@@ -777,8 +819,9 @@ export class Game{
   private impact(f:Flight){
     const {mark,point,dir,wound}=f
     if(!wound.lethal){this.injure(f);return}
-    mark.hit(point,dir,this.port.obstacles)
-    this.crowd?.fell(mark)
+    this.topple(mark)
+    mark.hit(point,dir,this.port.obstacles,this.floor)
+    this.dropped(mark)
     this.wound(f,false)
     if(!f.xray)this.wound(f,true)
     // Without the camera, the slap of the hit has to travel back.
@@ -802,11 +845,22 @@ export class Game{
   private mourn(mark:Actor){
     const r=this.result,wrong=this.hidden&&!this.scenario!.isTarget(mark)
     if(this.scenario?.isTarget(mark))r.targets!++
+    if(this.scenario?.isHostage(mark)&&!this.scenario.freed)r.taken=true
     if(mark.value>0&&!wrong)return false
     this.streak=0
     if(mark.value<0){r.civilians++;r.score+=mark.value;this.notify('Civilian  •  '+cash(mark.value))}
     else{r.wrong!++;this.notify('Wrong person  •  '+mark.identity,2.4)}
     return true
+  }
+  private dropped(mark:Actor){this.crowd?.fell(mark);this.scenario?.fell(mark)}
+  // The gunman ran out of patience, or lived through a hit.
+  private execute(mark:Actor,from:T.Vector3){
+    const at=mark.head.getWorldPosition(new V()),dir=mark.body.position.clone().sub(from).setY(0).normalize()
+    sound('shot',1.15,lag(at),.32)
+    mark.hit(at,dir,this.port.obstacles)
+    if(career.gore){this.gore.spray(at,dir,2.4,60,.5);this.gore.settle(mark.body)}
+    this.dropped(mark);this.result.taken=true
+    this.notify('The hostage is dead',2.4)
   }
   // A bullet earns nothing when the client paid for an accident.
   private blown(){
@@ -821,7 +875,7 @@ export class Game{
     if(dir.lengthSq()<.04)dir.set(.4,0,1)
     mark.hit(mark.chest.getWorldPosition(new V()),dir.normalize().setY(.12),this.port.obstacles)
     if(career.gore)this.gore.settle(mark.body)
-    this.crowd!.fell(mark);sound('hit',.8,lag(mark.body.position),.5)
+    this.dropped(mark);sound('hit',.8,lag(mark.body.position),.5)
     if(this.mourn(mark))return
     r.kills++;r.ids.push(mark.id);r.score+=this.worth(mark)
     this.notify((this.scenario!.isTarget(mark)?'Tragic accident':mark.name)+'  +'+cash(this.worth(mark)),2)
@@ -840,8 +894,8 @@ export class Game{
   }
   private expire(a:Actor){
     const r=this.result,award=Math.round(this.worth(a)*.5)
-    a.hit(a.chest.getWorldPosition(new V()),new V(0,-.3,.25),this.port.obstacles)
-    this.gore.settle(a.body);this.crowd!.fell(a)
+    a.hit(a.chest.getWorldPosition(new V()),new V(0,-.3,.25),this.port.obstacles,this.floor)
+    this.gore.settle(a.body);this.dropped(a)
     if(this.mourn(a)||this.blown())return
     r.kills++;r.ids.push(a.id);r.score+=award
     this.notify(a.identity+' bled out  +'+cash(award),2)
@@ -907,13 +961,20 @@ export class Game{
       const pan=(f.elapsed-approach-(f.xray?dissection:0))/aftermath
       if(f.fall)f.fall.update(dt*.72)
       else f.mark.update(this.result.time,dt*.72)
+      if(!f.ghost)this.scenario?.freed?.update(this.result.time,dt*.72)
       this.port.dust(dt*.72);this.gore.update(dt*.72)
       c.position.addScaledVector(f.side,angle*pan*.85)
       c.position.y+=pan*.47
       c.position.x+=Math.sin(pan*90)*this.shake*.055*(1-pan)**5
       const hips=(f.ghost??f.mark.body).getObjectByName('chest')!.getWorldPosition(new V())
-      if(hips.y<.5&&!f.landed){f.landed=true;sound('drop',.86)}
-      if(career.gore){
+      if(!f.ghost)this.thud(f.mark)
+      if(hips.y<this.floor(hips.x,hips.y,hips.z)+.5&&!f.landed&&!f.mark.over){f.landed=true;sound('drop',.86)}
+      if(f.mark.over){
+        // Out over the street, to follow the body down.
+        f.seat??=this.street(f,hips,angle)
+        c.position.copy(f.seat).addScaledVector(f.side,-angle*pan*.6)
+        c.lookAt(hips);c.fov=46-pan*6;c.updateProjectionMatrix();c.updateMatrixWorld()
+      }else if(career.gore){
         // Low, close seat with a clear view of the exit side.
         f.seat??=this.seat(f,hips,angle)
         c.position.copy(f.seat).addScaledVector(f.side,-angle*pan*.5)
@@ -927,6 +988,18 @@ export class Game{
       }
     }
     if(f.elapsed>=approach+aftermath+(f.xray?dissection:0))this.endFlight()
+  }
+  // A place in front of the building, just above the railing so that the backdrop fills the view, with a clear view of the railing and the ground below it.
+  private street(f:Flight,from:T.Vector3,angle:number){
+    const {slab,y}=f.mark.perch!,ground=new V(from.x,.5,slab[3]+1.6),up=y+2.4,far=new V()
+    let best=new V(from.x,up,slab[3]+7)
+    for(const [s,d] of [[3.2,6],[-3.2,6],[1,7.5],[-1,7.5],[5.5,4],[-5.5,4]]){
+      const p=new V(from.x+angle*s,up,slab[3]+d)
+      if([from,ground].some(at=>this.solid.cast(p,far.copy(at))!==undefined))continue
+      if(!this.port.fronds?.some(t=>Math.hypot(t.x-p.x,t.y-p.y,t.z-p.z)<3.5))return p
+      best=p
+    }
+    return best
   }
   private seat(f:Flight,target:T.Vector3,angle:number){
     const flat=new V(f.dir.x,0,f.dir.z).normalize(),look=new T.Raycaster()
@@ -944,7 +1017,7 @@ export class Game{
   }
   private strike(f:Flight){
     if(f.ghost){
-      f.fall=new Fall(f.ghost,f.point,f.dir,new V(),new T.Object3D(),this.port.obstacles)
+      f.fall=new Fall(f.ghost,f.point,f.dir,new V(),new T.Object3D(),f.mark.around(this.port.obstacles),this.floor,f.mark.edge)
       this.wound(f,false);if(!f.xray)this.wound(f,true)
       sound('hit',f.xray?.52:1)
     }else this.impact(f)
@@ -996,6 +1069,7 @@ export class Game{
     const slow=dt*T.MathUtils.lerp(.075,.16,T.MathUtils.smoothstep(s,.76,1))
     if(f.hit){
       if(f.fall)f.fall.update(slow*.5);else f.mark.update(this.result.time,slow*.5)
+      if(!f.ghost)this.scenario?.freed?.update(this.result.time,slow*.5)
       this.gore.update(slow)
     }
     // Swing from behind the round to a side view of the exit.
@@ -1039,7 +1113,7 @@ export class Game{
   // Range changes the shot beyond 150 metres. Experts work it out themselves.
   private advice(a:Actor,meters:number){
     if(meters<150||this.difficulty>2)return ''
-    const p=a.body.position,s=this.solution({x:p.x,y:1.25,z:p.z})
+    const p=a.body.position,s=this.solution({x:p.x,y:p.y+1.25,z:p.z})
     if(!s)return ''
     const n=Math.hypot(p.x,p.z),lead=(a.drift.x*-p.z+a.drift.z*p.x)/n*s.time/meters*1000
     return '<div>Dial <b>'+s.text+'</b></div>'+(Math.abs(lead)>.1?'<div>Lead <b>'+(lead>0?'→':'←')+Math.abs(lead).toFixed(1)+' mil</b></div>':'')
@@ -1061,7 +1135,7 @@ export class Game{
     const status=person.status
     const body=unknown?'<small>'+(person.tagged?'Tagged suspect':'Unidentified')+'</small><strong>Unknown</strong><em>Check the clues</em>'+
       '<div>Range <b>'+meters+' M</b></div>'+this.advice(person,meters)+'<div>Status <b>'+status+'</b></div><div>F <b>'+(person.tagged?'Remove tag':'Tag suspect')+'</b></div>':
-      (person.value>0?'<i class="face" style="background-position:'+person.id%5*25+'% '+(person.id<5?0:100)+'%"></i>':'')+'<small>'+(person.value<0?'Civilian • Hold fire':'Target identified')+'</small><strong>'+person.identity+'</strong>'+(person.value<0?'':'<em>'+person.name+'</em>')+
+      (person.value>0?'<i class="face" style="background-position:'+person.id%5*25+'% '+(person.id<5?0:100)+'%"></i>':'')+'<small>'+(person.plan==='captive'?'Hostage • Hold fire':person.value<0?'Civilian • Hold fire':'Target identified')+'</small><strong>'+person.identity+'</strong>'+(person.value<0?'':'<em>'+person.name+'</em>')+
         '<div>Range <b>'+meters+' M</b></div>'+(person.value>0?this.advice(person,meters):'')+'<div>'+(person.value<0?'Penalty':'Bounty')+' <b>'+cash(this.worth(person))+'</b></div><div>Status <b>'+status+'</b></div>'
     if(p.innerHTML!==body)p.innerHTML=body
   }
@@ -1128,7 +1202,7 @@ export class Game{
       if(!this.endDelay){
         this.scenario?.update(dt)
         this.life?.update(dt);this.crowd?.update(dt);r.alarm=!!this.crowd?.alarm
-        if(this.mission.mode===6&&r.escaped.length<limit&&this.actors.every(a=>a.value<0||!a.alive))this.advance()
+        if(this.mission.mode===6&&r.escaped.length<limit&&this.actors.every(a=>a.value<0||!a.alive&&!(a.inside>0)))this.advance()
       }
       this.cooldown=Math.max(0,this.cooldown-dt)
       if(this.bolt&&this.cooldown<.49){sound('bolt');this.bolt=false}
@@ -1139,7 +1213,7 @@ export class Game{
           this.ammo+=take;if(!this.unlimited)this.reserve-=take
         }
       }
-      for(const a of this.actors)a.update(r.time,dt)
+      for(const a of this.actors){a.update(r.time,dt);this.thud(a)}
       this.port.update(r.time);this.port.dust(dt);this.gore.update(dt)
       const air=this.air
       this.port.breeze?.(air.x,air.z)
@@ -1159,7 +1233,8 @@ export class Game{
       const reason=evaluate(this.mission,r,this.ammo+this.reserve+Number(!!this.crowd?.waiting)+this.rounds.length)
       if(reason){
         this.endDelay+=dt
-        if(this.endDelay>1.3){
+        // Long enough to see a hostage get away.
+        if(this.endDelay>(this.scenario?.freed?2.6:1.3)){
           r.reason=reason;r.won=reason==='Mission complete'
           this.stop();this.onFinish(r);return
         }

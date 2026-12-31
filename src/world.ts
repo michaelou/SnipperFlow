@@ -4,6 +4,7 @@ import {harbor} from './harbor'
 import {canyon} from './canyon'
 import {debris} from './debris'
 import {building,type Place as Site} from './facades'
+import type {Perch} from './perch'
 import {Garden,sway} from './plants'
 import {car,drivable,kinds,paints,reflections,type Look} from './cars'
 import {skies,storm,type Contract} from './content'
@@ -20,7 +21,7 @@ function district(scene:T.Scene,id:number,weather:number,quality:number){
   Object.assign(sun.shadow.camera,{left:-85,right:85,top:60,bottom:-60,far:240})
   sun.shadow.normalBias=.035;sun.shadow.bias=-.0002
   scene.add(sun,sun.target,new T.HemisphereLight(0xfffaff,0x939aad,1.58),panorama)
-  const yard=new Model(),extra=new Model(),box=yard.box.bind(yard),obstacles:T.Box3[]=[]
+  const yard=new Model(),extra=new Model(),box=yard.box.bind(yard),obstacles:T.Box3[]=[],perches:Perch[]=[],fronds:T.Vector3[]=[]
   const night=weather===5||id===4,site:Site={id,night:weather===5,dim:weather>0}
   const city=id===1,desert=id===2,ice=id===3,neon=id===4,island=id===5
   const facade=[0,0xaeaaa2,0xbc905e,0x684d40,0x29304c,0xfff6dc][id]
@@ -62,15 +63,15 @@ function district(scene:T.Scene,id:number,weather:number,quality:number){
     // Real shadows make the painted one unnecessary.
     if(!quality)contact(x,z,h*.67,h*.48)
     if(ice)garden.spruce(x,z,h)
-    else if(island||desert)garden.palm(x,z,h,desert)
+    else if(island||desert){garden.palm(x,z,h,desert);fronds.push(new V(x,h,z))}
     else{
       garden.broad(x,z,h,neon&&Math.random()<.6)
       box(x,.02,z,1.7,.04,1.7,0x2b2622);for(const s of [-1,1]){box(x+s*.87,.05,z,.09,.1,1.83,0x77736b);box(x,.05,z+s*.87,1.83,.1,.09,0x77736b)}
     }
   }
   for(const s of [-1,1]){
-    for(let j=0;j<5;j++)building(yard,extra,garden,s*(42+6*j),-56-j*16,city?5+j:neon?4+j%3:island?2:1+j%2,site,j+Number(s>0),j?undefined:-4*s)
-    for(let j=0;j<3;j++)building(yard,extra,garden,s*(23+17*j),-132,city?3+j:neon?2+j:1+j%2,site,j+1+Number(s>0),j?undefined:2*s)
+    for(let j=0;j<5;j++)perches.push(...building(yard,extra,garden,s*(42+6*j),-56-j*16,city?5+j:neon?4+j%3:island?2:1+j%2,site,j+Number(s>0),j?undefined:-4*s))
+    for(let j=0;j<3;j++)perches.push(...building(yard,extra,garden,s*(23+17*j),-132,city?3+j:neon?2+j:1+j%2,site,j+1+Number(s>0),j?undefined:2*s))
     for(let j=0;j<(ice?13:7);j++){
       // Keep the crowns off the shopfronts, and the trunks out of the doorways.
       let x=0,tries=0
@@ -181,7 +182,7 @@ function district(scene:T.Scene,id:number,weather:number,quality:number){
   const ride=drivable(city?'sedan':neon?'sedan':desert?'pickup':'suv',{color:city?0xd8961f:neon?0x15181e:desert?0xc9b48c:0x9c2d22,taxi:city,night},quality>1)
   scene.add(yard.bake(),extra.bake(false),garden.grow(quality>0),ride.model)
   const {burst,dust}=debris(scene,ivory)
-  return {sky,yard,obstacles,cover:[yard,ride.model] as T.Object3D[],traffic:island?[]:[73],burst,dust,
+  return {sky,yard,obstacles,perches,fronds,cover:[yard,ride.model] as T.Object3D[],traffic:island?[]:[73],burst,dust,
     update(t:number){
       sway(t)
       const along=island?200:(t*5+12)%110-55
@@ -201,7 +202,7 @@ function halo(){
   return new T.CanvasTexture(c)
 }
 type Place={sky:T.Texture,yard:Model,obstacles:T.Box3[],cover:T.Object3D[],traffic:number[],burst(p:T.Vector3,size?:number):void,dust(dt:number):void,
-  update(t:number):void,lanes?:number[][],long?:boolean,breeze?(x:number,z:number):void}
+  update(t:number):void,lanes?:number[][],perches?:Perch[],fronds?:T.Vector3[],long?:boolean,breeze?(x:number,z:number):void}
 export function world(scene:T.Scene,c:Contract,quality:number){
   const long=c.map===6,base:Place=long?canyon(scene):c.map?district(scene,c.map,c.weather,quality):harbor(scene)
   const climate=c.weather,rain=climate===2,snow=climate===4

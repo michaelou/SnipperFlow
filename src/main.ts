@@ -1,6 +1,6 @@
 import {WebGLRenderer,Texture} from 'three'
 import {Rifle} from './rifle'
-import {type Contract,type Kit,campaign,maps,skies,gates,weather,defaults,difficulties,modes,identities,classes,aliases,files,bounties,upgrades,equipment,rifles,stopping,canyon,objective,named,guide,forecast,scripted,quick,daily} from './content'
+import {type Contract,type Kit,campaign,maps,skies,gates,weather,defaults,difficulties,modes,identities,classes,aliases,files,bounties,upgrades,equipment,rifles,stopping,canyon,objective,named,guide,forecast,scripted,quick,daily,rescue,offered} from './content'
 import {pad,level,settle,awards,decode,restore,storageIssue,exportSave} from './profile'
 import './style.css'
 import {createIcons,createElement, Scan,Layers,Trophy,Banknote,Volume2,VolumeX,Maximize,Minimize,Crosshair,ChevronsRight,Map,ChartNoAxesColumn,Settings,MapPin,ChevronRight,X} from 'lucide'
@@ -260,13 +260,13 @@ function brief(m:Contract,back:()=>void){
 }
 let wanted=9
 function contracts(map=c.map){
-  const m=quick(map,c.mode,c.climate,c.difficulty,wanted),day=daily(),available=gates[map]<=level()
+  const m=quick(map,c.mode,c.climate,c.difficulty,wanted),day=daily(),available=gates[map]<=level()&&offered(map,c.mode)
   panel('Contracts','Set up your own, or take the daily.','<div class="wide cols missions">'+mapTiles(map)+'<section class="scroll"><h3>'+maps[map]+'</h3>'+
     options('mode','Operation',modes,c.mode)+(named(c.mode)?options('wanted','Mark',identities,wanted):'')+
     options('climate','Weather',weather,c.climate)+options('difficulty','Difficulty',difficulties,c.difficulty)+
     '<div class="daily"><h3>Daily contract <b>'+(day.daily===c.daily?'Paid':cash(day.fee))+'</b></h3><p>'+modes[day.mode]+' at '+maps[day.map]+'. '+objective(day)+'. A new one arrives at midnight UTC.</p>'+action('daily','Review daily',false)+'</div></section>'+
     '<section class="brief"><div class="scroll"><h3>'+modes[c.mode]+'</h3>'+briefing(m)+'</div>'+
-    (available?action('start','Deploy with '+equipment(c).name):'<p class="notice">'+maps[map]+' opens at level '+gates[map]+'.</p>')+action('files','View dossiers',false)+'</section></div>',undefined,{tab:'contracts',map})
+    (available?action('start','Deploy with '+equipment(c).name):'<p class="notice">'+(gates[map]<=level()?modes[c.mode]+' is not offered at '+maps[map]+'. Choose another location.':maps[map]+' opens at level '+gates[map]+'.')+'</p>')+action('files','View dossiers',false)+'</section></div>',undefined,{tab:'contracts',map})
   each('map',i=>{
     if(gates[i]<=level()){c.map=i;c.climate=defaults[i];refresh()}
     contracts(i)
@@ -401,6 +401,7 @@ const tips=(m:Contract)=>[
   ...(m.difficulty<4&&m.mode<scripted?['Hold Tab to see who is worth the most.']:[]),
   ...(m.weather===5?['Fire during thunder and nobody hears you.']:[]),
   ...(m.map===canyon?['Rounds drop and drift at this range. Scan a mark for the dial setting.']:[]),
+  ...(m.mode===rescue?['A gunman who is only wounded shoots the hostage. Wait for the head.']:[]),
   ...(m.mode>=scripted?['Press F to tag someone, so you can follow them through the crowd.']:[])
 ]
 // Shows the mission while it loads. Returns a function that moves the scale along

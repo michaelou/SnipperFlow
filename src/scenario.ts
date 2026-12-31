@@ -16,7 +16,9 @@ export type Stage={
   scene:T.Scene,actors:Actor[],everyone:Actor[],ground:Ground,solid:Solid,crowd:Crowd,origin:T.Vector3,mission:Contract,
   cover:T.Object3D[],props:T.Mesh[],obstacles:T.Box3[],traffic:number[],long:boolean,
   tell(text:string,seconds?:number):void,sound(kind:'blast'|'drop'|'lock'|'debris',at?:T.Vector3):void,
-  burst(at:T.Vector3,size:number):void,lose():void,spent():void,crush(a:Actor,from:T.Vector3):void
+  burst(at:T.Vector3,size:number):void,lose():void,spent():void,crush(a:Actor,from:T.Vector3):void,
+  // Someone other than the player shoots a hostage.
+  execute(a:Actor,from:T.Vector3):void
 }
 type Errand={who:Actor,at:()=>Spot|undefined,face:T.Vector3,next:number}
 type Hazard={kind:'load'|'fuel',at:T.Vector3,meshes:T.Mesh[],rope?:T.Mesh,state:'ready'|'falling'|'used',speed:number}
@@ -41,7 +43,7 @@ export class Scenario{
   constructor(private s:Stage){
     this.area=s.ground.areas()
     this.gather();
-    [this.lineup,this.meeting,this.arrival,this.accident][s.mission.mode-7].call(this)
+    [this.lineup,this.meeting,this.arrival,this.accident,this.standoff][s.mission.mode-7].call(this)
     // A scripted mark who has been scared never comes back.
     for(const a of this.targets)a.wary=true
   }
@@ -315,6 +317,64 @@ export class Scenario{
       if(left<=0){leaving=true;this.note=target.identity+' is leaving';if(target.plan==='patrol'||target.plan==='errand'&&target.face)this.depart(target)}
       if(target.alive&&this.hazards.every(h=>h.state==='used')&&this.fire!.age>1)this.s.spent()
     }
+  }
+  // A gunman behind a hostage. The gunman leans out to look around, ducks back,
+  // and gives up waiting sooner for every shot that comes close.
+  freed?:Actor
+  private pair?:{gunman:Actor,hostage:Actor}
+  private standoff(){
+    const {actors,ground,scene,origin}=this.s,spot=this.find(5,2.4,1.8),gunman=actors[pick([1,4,5,6,7,8])],hostage=pick(actors.filter(a=>a.value<0))
+    this.targets.add(gunman);this.pair={gunman,hostage}
+    this.clues=['A gunman is holding a hostage','Fire only when the head is clear']
+    const at=new V(spot.x,0,spot.z),to=at.clone(),look=new V(origin.x,0,origin.z)
+    for(const a of [gunman,hostage]){a.speed=0;a.reset([at.x,-at.z,.6]);a.face=look;a.body.position.copy(at)}
+    gunman.seize(hostage)
+    const flash=new T.Sprite(new T.SpriteMaterial({map:glow(),color:0xffd28a,transparent:true,depthWrite:false,blending:T.AdditiveBlending}))
+    flash.scale.setScalar(.9);flash.visible=false;scene.add(flash)
+    const exposed=[3.4,2.8,2.2,1.8,1.5][this.pressure]
+    let left=75-8*this.pressure,low=.5,side=Math.random()<.5?-1:1,peek=0,out=false,until=rand(2.5,4),warned=false,fatal=Infinity
+    // Drag the hostage a few steps along, but never behind something.
+    const shift=()=>{
+      const x=spot.x+rand(-1.4,1.4)
+      if(this.pressure&&[x-.5,x,x+.5].every(v=>ground.open(v,spot.z)&&this.seen(v,spot.z,.8)))to.x=x
+    }
+    const place=(a:Actor,x:number,z:number,dt:number)=>a.drift.set(x-a.body.position.x,0,z-a.body.position.z).divideScalar(Math.max(dt,.001))
+    this.script=dt=>{
+      if(flash.visible)flash.visible=false
+      if(!hostage.alive||!gunman.alive)return
+      const scared=gunman.fear
+      gunman.fear=0;left-=dt+scared*12
+      if(scared>.6){out=false;until=this.clock+rand(3.2,4.6);this.s.tell('The gunman is spooked',1.8)}
+      if(this.clock>=until){
+        out=!out;until=this.clock+(out?exposed*rand(.85,1.2):rand(1.8,3.4))
+        if(out)side=Math.random()<.5?-1:1;else shift()
+      }
+      peek=T.MathUtils.damp(peek,Number(out),6.5,dt)
+      at.x+=T.MathUtils.clamp(to.x-at.x,-.34*dt,.34*dt)
+      const f=look.clone().sub(at).setY(0).normalize(),aside=side*(.02+.2*peek)
+      place(hostage,at.x,at.z,dt);place(gunman,at.x-f.x*.27+f.z*aside,at.z-f.z*.27-f.x*aside,dt)
+      // Seen from above, a tall gunman has to crouch deeper to disappear.
+      if(peek<.2){
+        const top=(a:Actor)=>a.head.getWorldPosition(new V()).y
+        low=T.MathUtils.clamp(low+(top(gunman)-top(hostage)+.27*origin.y/Math.hypot(origin.x-at.x,origin.z-at.z)+.04)*dt*6,.3,1)
+      }
+      gunman.grip!.tip=-side*.15*peek;gunman.grip!.duck=T.MathUtils.lerp(low,.24,peek)
+      this.note='Gunman shoots in '+time(Math.ceil(left))
+      if(left<10&&!warned){warned=true;this.s.tell('The gunman is running out of patience',2.4);this.s.sound('lock')}
+      if(gunman.wounded&&fatal===Infinity)fatal=this.clock+.45
+      if(left<=0||this.clock>=fatal){
+        const head=hostage.head.getWorldPosition(new V())
+        flash.position.copy(head).addScaledVector(f,.12);flash.visible=true
+        gunman.release();this.s.execute(hostage,gunman.body.position)
+      }
+    }
+  }
+  isHostage(a:Actor){return this.pair?.hostage===a}
+  // Somebody went down. A hostage whose captor falls makes a run for it.
+  fell(a:Actor){
+    const {gunman,hostage}=this.pair??{}
+    if(a!==gunman||!hostage?.alive)return
+    this.freed=hostage;this.s.crowd.free(hostage)
   }
   // The player hit something that can hurt people. True when it was handled here.
   trip(mesh:T.Mesh){

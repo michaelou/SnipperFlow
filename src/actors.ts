@@ -3,9 +3,10 @@ import * as T from 'three'
 import {GLTFLoader,type GLTF} from 'three/addons/loaders/GLTFLoader.js'
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js'
 import {clone} from 'three/addons/utils/SkeletonUtils.js'
-import {tailor,outfits,kit,carbine,accessory,canopy,type Tailor,type Outfit} from './figure'
+import {tailor,outfits,kit,carbine,pistol,accessory,canopy,type Tailor,type Outfit} from './figure'
 import {anatomy,type Anatomy} from './anatomy'
 import {Fall} from './fall'
+import {rails,type Perch} from './perch'
 
 const callSigns=[...identities,'Crew 04','Crew 07']
 const V=T.Vector3
@@ -46,7 +47,7 @@ const softShadow=(()=>{
 const X=new V(1,0,0)
 type V3=[number,number,number]
 // What a person is doing. Everyone starts on patrol.
-export type Plan='patrol'|'errand'|'freeze'|'call'|'run'|'hide'|'leave'|'return'
+export type Plan='patrol'|'errand'|'freeze'|'call'|'run'|'hide'|'leave'|'return'|'hold'|'captive'
 // What someone does while they stand or sit in one place.
 export type Act='talk'|'listen'|'phone'|'text'|'smoke'|'drink'|'arms'|'watch'|'look'|'rest'
 type Leg={thigh:T.Object3D,calf:T.Object3D,foot:T.Object3D,side:string}
@@ -95,6 +96,16 @@ export class Actor{
   seat=0
   toward?:T.Vector3
   wall=false
+  // A roof or balcony, and how long someone stays inside after leaving through its door.
+  perch?:Perch
+  inside=0
+  // Whether the body goes over the railing, and whether it has reached the street.
+  over=false
+  landed=false
+  // Two people locked together: the one who holds, and the one who is held.
+  // Tip leans the whole body sideways and duck bends the knees.
+  grip?:{other:Actor,tip:number,duck:number}
+  private sidearm?:T.Group
   private resting=0
   private leader?:Actor
   private shown?:Act
@@ -228,6 +239,7 @@ export class Actor{
     this.seat=this.settle=this.sitting=this.stride=this.resting=0;this.wall=false;this.leader=undefined
     this.plan='patrol';this.path=[];this.wounded=undefined
     this.beat=this.fear=this.noticed=this.panics=this.timer=this.bleed=this.drip=this.stagger=this.crouch=this.lean=0
+    this.loose();this.perch=undefined;this.inside=0;this.over=this.landed=false
     this.home.parent.add(this.gear)
     this.gear.position.copy(this.home.position);this.gear.quaternion.copy(this.home.rotation);this.gear.scale.setScalar(1)
     this.shadow.scale.set(.52,1.35,1);this.shadow.visible=true
@@ -236,11 +248,46 @@ export class Actor{
     this.goal.copy(this.post);this.body.position.copy(this.post)
     this.update(0,0)
   }
-  hit(point:T.Vector3,dir:T.Vector3,boxes:T.Box3[]){
+  // How high the floor is that this person stands on.
+  get level(){return this.perch?.y??0}
+  // Take up a place above the street.
+  mount(perch:Perch,x:number,range:number){
+    this.lane=[x,-perch.walk[2],range];this.perch=perch
+    if(perch.kind==='balcony')this.shadow.visible=false
+    this.goal.copy(this.post);this.body.position.copy(this.post);this.update(0,0)
+  }
+  hit(point:T.Vector3,dir:T.Vector3,boxes:T.Box3[],floor?:(x:number,y:number,z:number)=>number){
     this.alive=false
-    this.scene.attach(this.gear)
-    this.fall=new Fall(this.body,point,dir,this.velocity,this.gear,boxes.filter(b=>b.distanceToPoint(this.body.position)<3.5))
+    const item=this.sidearm??this.gear
+    this.grip=undefined
+    this.scene.attach(item)
+    this.fall=new Fall(this.body,point,dir,this.velocity,item,this.around(boxes),floor,this.edge)
     this.shadow.scale.set(1.1,1.25,1)
+  }
+  // How far a body has to travel to go over the railing, when it does.
+  get edge(){return this.over&&this.perch?this.perch.slab[3]-this.body.position.z:0}
+  // What a falling body can run into, on the way down and in the street below.
+  around(boxes:T.Box3[]){
+    const {perch,over}=this,at=this.body.position.clone().setY(0)
+    return [...boxes.filter(b=>b.distanceToPoint(at)<3.5),...perch?.wall?[perch.wall]:[],...perch&&!over?rails(perch):[]]
+  }
+  // Pull somebody close and hold a pistol to their head.
+  seize(other:Actor){
+    this.plan='hold';this.grip={other,tip:0,duck:.5};this.gear.removeFromParent()
+    const gun=this.sidearm=pistol(),{hand}=this.arms[1]
+    // A round that clips the pistol carries on. Only the gunman counts.
+    gun.traverse(o=>{o.raycast=()=>{};o.castShadow=true})
+    gun.position.set(-.03,.088,.004);gun.rotation.x=Math.PI/2;gun.userData.flat=true;hand.add(gun)
+    other.plan='captive';other.grip={other:this,tip:0,duck:.2}
+  }
+  // Let go of whoever is held, or of whoever is holding on.
+  release(){
+    this.grip=undefined;this.plan='freeze';this.body.rotation.z=0
+  }
+  private loose(){
+    this.grip=undefined;this.body.rotation.z=0
+    this.sidearm?.traverse(o=>{if(o instanceof T.Mesh)o.geometry.dispose()})
+    this.sidearm?.removeFromParent();this.sidearm=undefined
   }
   // Keep step with someone important, a couple of paces away.
   escort(leader:Actor,dx:number,dz:number){
@@ -259,11 +306,11 @@ export class Actor{
   // Where the patrol would have this person right now.
   get post(){
     const [x,z,r]=this.lane
-    return new V(x+r*T.MathUtils.clamp(this.pace*Math.sin(this.phase+this.beat*this.speed/(r*1.32)),-1,1),0,-z)
+    return new V(x+r*T.MathUtils.clamp(this.pace*Math.sin(this.phase+this.beat*this.speed/(r*1.32)),-1,1),this.level,-z)
   }
   get status(){
     return this.wounded?'Wounded':({patrol:this.moving?'Moving':'Stationary',errand:this.moving?'Moving':'Stationary',freeze:'Suspicious',call:'Raising alarm',
-      run:'Fleeing',hide:'Hiding',leave:'Escaping',return:'Moving'})[this.plan]
+      run:'Fleeing',hide:'Hiding',leave:'Escaping',return:'Moving',hold:'Armed',captive:'Held at gunpoint'})[this.plan]
   }
   go(plan:Plan,path:T.Vector3[]){
     this.plan=plan;this.path=path;this.goal.copy(path[path.length-1]??this.body.position)
@@ -287,7 +334,7 @@ export class Actor{
     const before=p.clone()
     while(left>0&&this.path.length){
       const to=this.path[0],d=Math.hypot(to.x-p.x,to.z-p.z)
-      if(d<=left){p.set(to.x,0,to.z);this.path.shift();left-=d}
+      if(d<=left){p.set(to.x,this.level,to.z);this.path.shift();left-=d}
       else{p.x+=(to.x-p.x)/d*left;p.z+=(to.z-p.z)/d*left;left=0}
     }
     if(dt>0)this.velocity.subVectors(p,before).divideScalar(dt)
@@ -309,6 +356,10 @@ export class Actor{
       this.walk(dt)
       if(this.velocity.lengthSq()>.01)facing=Math.atan2(this.velocity.x,this.velocity.z)
       else if(this.face)facing=Math.atan2(this.face.x-p.x,this.face.z-p.z)
+    }else if(this.grip){
+      // The script sets the pace. Both face the street.
+      p.addScaledVector(this.velocity,dt)
+      if(this.face)facing=Math.atan2(this.face.x-p.x,this.face.z-p.z)
     }else{
       this.velocity.set(0,0,0)
       // Search for the source of the sound, or keep low and look back.
@@ -316,9 +367,10 @@ export class Actor{
     }
     const turn=T.MathUtils.euclideanModulo(facing-this.body.rotation.y+Math.PI,Math.PI*2)-Math.PI
     this.body.rotation.y=dt?this.body.rotation.y+turn*(1-Math.exp(-9*dt)):facing
+    this.body.rotation.z=this.grip?.tip??0
     const speed=this.velocity.length(),fast=run&&!this.wounded&&speed>1.5
     this.moving=speed>.12
-    this.shadow.position.set(p.x-.24,.039,p.z+.46)
+    this.shadow.position.set(p.x-.24,p.y+.039,p.z+.46)
     // Ease in and out of a stride. Speed can change within a single frame.
     const ease=(from:number,to:number,rate:number)=>dt?T.MathUtils.damp(from,to,rate,dt):to
     const walking=this.gait=ease(this.gait,Math.min(1,speed*2.8),11)
@@ -337,12 +389,13 @@ export class Actor{
     this.talk=ease(this.talk,(this.plan==='patrol'||this.plan==='errand')&&!this.moving&&Math.sin(time*.9+this.phase)>.45?.13:0,6)
     this.head.rotateY(Math.sin(time*1.47+this.phase)*this.talk)
     this.head.rotateX(Math.sin(time*7)*this.talk*.26)
-    const low=this.stagger>0?.5:this.plan==='hide'?1:this.plan==='call'?.45:this.plan==='freeze'?.22:this.wounded&&this.wounded.region!=='arm'?.3:0
-    const bend=this.stagger>0?.5:this.wounded&&this.wounded.region!=='arm'?.45:fast?.36:this.plan==='hide'?.3:this.plan==='call'?.18:0
+    const low=this.grip?this.grip.duck:this.stagger>0?.5:this.plan==='hide'?1:this.plan==='call'?.45:this.plan==='freeze'?.22:this.wounded&&this.wounded.region!=='arm'?.3:0
+    const bend=this.grip?this.plan==='hold'?.14:-.04:this.stagger>0?.5:this.wounded&&this.wounded.region!=='arm'?.45:fast?.36:this.plan==='hide'?.3:this.plan==='call'?.18:0
     this.crouch=dt?T.MathUtils.damp(this.crouch,low,7,dt):low
     this.lean=dt?T.MathUtils.damp(this.lean,bend,8,dt):bend
     this.stance(this.rush)
     this.occupy(time,dt)
+    if(this.grip)this.grapple(time,this.grip.other)
     // A hand on its way past the shoulder can flip the elbow. Nobody's arm moves that fast.
     if(!this.aim)for(const {bone,turn} of this.held){
       bone.quaternion.normalize()
@@ -389,7 +442,7 @@ export class Actor{
     if(fast){
       // Keep the lower foot on the ground, with a short flight between steps.
       const low=Math.min(...this.legs.map(l=>l.foot.getWorldPosition(new V()).y))
-      at.y+=(.085*this.scale-low+.05*Math.abs(Math.cos(this.stride)))*rush
+      at.y+=(.085*this.scale+this.level-low+.05*Math.abs(Math.cos(this.stride)))*rush
     }
     this.hips.position.copy(this.hips.parent!.worldToLocal(at))
     this.hips.updateMatrixWorld(true)
@@ -398,6 +451,29 @@ export class Actor{
     for(const arm of this.arms){
       const want=-.25-.62*Math.sin(this.stride+(arm.side>0?0:Math.PI))
       tilt(arm.upper,(swing(arm.upper,arm.fore)-want)*rush);tilt(arm.fore,(swing(arm.fore,arm.hand)-(want+1.5))*rush)
+    }
+  }
+  // One arm across the hostage's chest and a pistol at the temple. The hostage
+  // pulls at the arm. Everything is measured on the hostage, who stays put.
+  private grapple(time:number,other:Actor){
+    this.body.updateMatrixWorld(true)
+    const holding=this.plan==='hold',held=holding?other:this,turn=held.body.quaternion,t=time+this.phase*5
+    const chest=held.chest.getWorldPosition(new V()),head=held.head.getWorldPosition(new V())
+    const from=(o:V3,base:T.Vector3)=>new V(...o).multiplyScalar(held.scale).applyQuaternion(turn).add(base),way=(o:V3)=>new V(...o).applyQuaternion(turn).normalize()
+    const put=(arm:Arm,to:T.Vector3,along:V3,palm:V3,elbow?:V3)=>{
+      this.reach(arm,to,elbow&&way(elbow))
+      const y=way(along),x=way(palm).multiplyScalar(arm.side);x.addScaledVector(y,-x.dot(y)).normalize()
+      this.turn(arm.hand,new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(x,y,new V().crossVectors(x,y))))
+    }
+    const [left,right]=this.arms
+    if(holding){
+      this.head.rotateZ(-this.body.rotation.z*.8);this.head.rotateY(Math.sin(t*.8)*.22);this.head.updateMatrixWorld(true)
+      put(left,from([-.05,.1,.17],chest),[-1,.18,-.05],[0,0,-1],[.7,-.45,.8])
+      put(right,from([-.29,.045+Math.sin(t*2.3)*.006,-.01],head),[1,.05,.12],[0,-.1,-1],[-1,-.7,-.2])
+    }else{
+      this.head.rotateX(-.1+Math.sin(t*9)*.012);this.head.rotateY(Math.sin(t*1.3)*.16);this.head.updateMatrixWorld(true)
+      const pull=Math.sin(t*2.6)*.012
+      put(left,from([.13,.05+pull,.23],chest),[-.55,.8,-.1],[0,-.1,-1]);put(right,from([-.12,.03-pull,.23],chest),[.5,.8,-.1],[0,-.1,-1])
     }
   }
   // The activity that fits this moment. Marks use what they carry now and then.
@@ -536,7 +612,7 @@ export class Actor{
   private get carries(){return !!this.outfit.prop&&['cup','case','bag','cigarette','umbrella'].includes(this.outfit.prop)}
   private pose(){
     for(const arm of this.arms){
-      const holding=!!this.aim||arm.side<0&&!!this.outfit.prop&&!['glass','camera','none','cigarette'].includes(this.outfit.prop)
+      const holding=!!this.aim||!!this.grip||arm.side<0&&!!this.outfit.prop&&!['glass','camera','none','cigarette'].includes(this.outfit.prop)
       arm.fingers.forEach(({bone,rest},i)=>{
         const bend=(this.aim?[1.05,1.15,.6]:holding?[.95,1.1,.7]:[.32,.42,.3])[i%3]+(i>>2)*.05
         const trigger=this.aim&&arm.side<0&&i<3?.35:1
@@ -570,11 +646,11 @@ export class Actor{
     bone.updateMatrixWorld(true)
   }
   // Two-bone inverse kinematics with the elbow kept low and slightly out.
-  private reach(arm:Arm,target:T.Vector3){
+  private reach(arm:Arm,target:T.Vector3,elbowed?:T.Vector3){
     const a=arm.upper.getWorldPosition(new V()),b=arm.fore.getWorldPosition(new V()),c=arm.hand.getWorldPosition(new V())
     const l1=a.distanceTo(b),l2=b.distanceTo(c),line=target.clone().sub(a),d=Math.min(line.length(),(l1+l2)*.995)
     line.normalize()
-    const out=new V(arm.side*.55,-1,-.25).transformDirection(this.chest.matrixWorld)
+    const out=elbowed?.clone()??new V(arm.side*.55,-1,-.25).transformDirection(this.chest.matrixWorld)
     out.addScaledVector(line,-out.dot(line)).normalize()
     const along=(l1*l1-l2*l2+d*d)/(2*d),rise=Math.sqrt(Math.max(0,l1*l1-along*along))
     const elbow=a.clone().addScaledVector(line,along).addScaledVector(out,rise)

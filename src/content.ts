@@ -23,9 +23,12 @@ export const muffle=(climate:number,time:number)=>climate===2?(thunder(climate,t
 export const sight=(climate:number,lit:boolean)=>climate===3?.4:climate===4?.75:climate===5&&!lit?.28:1
 export const defaults=[1,0,0,4,2,0,0]
 export const difficulties=['Recruit','Regular','Professional','Expert','Elite']
-export const modes=['Free Hunt','Bounty Hunter','Most Wanted','Against the Clock','Silent Contract','Perfect Shot','Endless','Unknown Mark','The Meeting','Arrival','Staged Accident']
+export const modes=['Free Hunt','Bounty Hunter','Most Wanted','Against the Clock','Silent Contract','Perfect Shot','Endless','Unknown Mark','The Meeting','Arrival','Staged Accident','Hostage Rescue']
 // Contracts from here on follow a script instead of a free choice of marks.
 export const scripted=7
+export const rescue=11
+// At 300 m and more a stray round decides who dies, so nobody is held in the canyon.
+export const offered=(map:number,mode:number)=>mode!==rescue||map!==canyon
 export const identities=['Dax Mercer','Oren Bell','Tomas Reed','Anton Lenz','Leo Novak','Dario Beck','Viktor Kovac','Bruno Voss','Elias Maren','Silas Kane']
 export const classes=['Guard','Lookout','Enforcer','Patrol leader','Courier','Broker','Arms dealer','Fixer','High value','Elite']
 export const bounties=[250,300,400,500,700,1100,1500,2000,3000,5000]
@@ -101,9 +104,9 @@ const chapters:[string,number,number,number,number][]=[
  ['First Light',0,3,1,2500],['Special Delivery',9,1,0,5000],['Dirty Money',1,8000,1,7500],['Changing Shifts',3,6,3,10000],['The Kingpin',2,9,5,15000],
  ['Concrete Jungle',0,3,0,18000],['Paper Trail',7,1,1,19000],['Closed Circuit',4,4,2,20000],['Rush Hour',3,5,0,22000],['Glass Ceiling',5,4,5,24000],
  ['Dust Patrol',0,5,0,25000],['Dead Drop',8,2,3,26500],['Red Horizon',1,11000,1,28000],['Quiet Crossing',4,5,0,30000],['Noon Express',9,1,0,32000],
- ['Cold Front',1,12000,4,34000],['Whiteout',2,7,3,36000],['Thin Ice',5,4,4,38000],['Last Lift',10,7,1,40000],['Silent Summit',4,6,5,42000],
+ ['Cold Front',1,12000,4,34000],['Whiteout',2,7,3,36000],['Thin Ice',11,1,4,38000],['Last Lift',10,7,1,40000],['Silent Summit',4,6,5,42000],
  ['After Dark',0,7,5,44000],['Black Ledger',7,1,2,46000],['Rain Check',3,7,2,48000],['Cross Talk',8,2,3,50000],['One Take',5,6,5,54000],
- ['Landfall',9,1,0,58000],['Sunken Assets',10,6,1,62000],['Private Affairs',4,6,2,66000],['Last Witness',5,7,0,70000],['Black Tide',2,9,5,85000]
+ ['Landfall',9,1,0,58000],['Sunken Assets',10,6,1,62000],['Private Affairs',4,6,2,66000],['Last Witness',11,1,0,70000],['Black Tide',2,9,5,85000]
 ]
 // Contracts that name the mark in advance, by dossier number.
 export const named=(mode:number)=>mode===2||mode===10
@@ -114,11 +117,11 @@ export const campaign:Contract[]=chapters.map(([name,mode,n,climate,fee],index)=
 })
 export function quick(map:number,mode:number,climate:number,difficulty:number,wanted=9):Contract{
   return {name:modes[mode],map,mode,difficulty,weather:climate,seconds:mode===3?180:0,
-    goal:[6,9000,1,6,5,5,0,1,2,1,1][mode],wanted:named(mode)?wanted:undefined,fee:0}
+    goal:[6,9000,1,6,5,5,0,1,2,1,1,1][mode],wanted:named(mode)?wanted:undefined,fee:0}
 }
 export function daily():Contract{
   const time=new Date(),day=Math.floor(time.getTime()/86400000)
-  const map=day%6,mode=[1,7,2,9,3,8,4,10,5][(day+Math.floor(day/18))%9]
+  const map=day%6,mode=[1,7,2,11,9,3,8,4,10,5][(day+Math.floor(day/30))%10]
   return {...quick(map,mode,defaults[map],1,(day*7)%10),name:'Daily contract',daily:time.toISOString().slice(0,10),fee:12500}
 }
 export function objective(c:Contract){
@@ -133,16 +136,17 @@ export function objective(c:Contract){
   if(c.mode===8)return 'Find the two people who meet at the van • Take both'
   if(c.mode===9)return 'Take the passenger before the car leaves again'
   if(c.mode===10)return 'Make it look like an accident • '+identities[c.wanted!]+' • '+classes[c.wanted!]
+  if(c.mode===rescue)return 'Shoot the gunman • Keep the hostage alive'
   return 'Choose '+c.goal+' marks'+(c.seconds?' in '+c.seconds+' seconds':'')
 }
 export type Result={kills:number,shots:number,civilians:number,score:number,time:number,streak:number,
   ids:number[],moving:number,far:number,broken:number,reason:string,won:boolean,
   escaped:number[],headshots:number,wave:number,alarm:boolean,
   // Scripted contracts: right and wrong people, a mark who got away, a bullet
-  // where there should be an accident, and nothing left to cause one.
-  targets?:number,wrong?:number,lost?:boolean,exposed?:boolean,spent?:boolean}
+  // where there should be an accident, nothing left to cause one, and a dead hostage.
+  targets?:number,wrong?:number,lost?:boolean,exposed?:boolean,spent?:boolean,taken?:boolean}
 // What each scripted target pays.
-export const rewards=[0,0,0,0,0,0,0,6000,4000,8000,7500]
+export const rewards=[0,0,0,0,0,0,0,6000,4000,8000,7500,9000]
 export function progress(c:Contract,r:Result){
   if(c.mode===1)return r.score
   if(c.security)return r.ids.filter(id=>id<3).length
@@ -155,6 +159,7 @@ export const limit=3
 export function evaluate(c:Contract,r:Result,remaining:number){
   if(c.mode===4&&r.alarm)return 'Alarm raised'
   if(c.mode===4&&r.civilians)return 'Civilian hit'
+  if(c.mode===rescue&&r.taken)return 'Hostage killed'
   if(c.mode>=scripted&&r.wrong)return 'Wrong person'
   if(c.mode===10&&r.exposed)return 'Not an accident'
   if(c.seconds&&r.time>=c.seconds&&progress(c,r)<c.goal)return 'Time expired'
@@ -229,5 +234,6 @@ export const guide:Record<number,string>={
   7:'Nobody is named or marked. Read the clues, watch what people carry, wear and do, and press F to tag suspects. One person fits every clue. Shooting anyone else ends the contract, and the mark leaves when the time runs out.',
   8:'Two people meet at the white van, talk, then split up. Nobody is named or marked. Press F to tag suspects. If one falls, the other makes a run for it.',
   9:'A car brings the passenger in, waits, and drives them out again. A scare sends them running back to the car early.',
-  10:'Use the scene instead of a bullet. Shoot a hanging load while the mark is underneath, or the fuel drums while they stand close. You have two loads and one fuel store. Hitting anyone with a bullet ends the contract.'
+  10:'Use the scene instead of a bullet. Shoot a hanging load while the mark is underneath, or the fuel drums while they stand close. You have two loads and one fuel store. Hitting anyone with a bullet ends the contract.',
+  11:'A gunman hides behind a hostage and leans out for a look now and then. Fire while the head is clear, and make it count: a gunman who is only wounded shoots the hostage. Near misses and loud shots use up what patience is left.'
 }
