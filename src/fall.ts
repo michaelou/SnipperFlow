@@ -16,8 +16,15 @@ export class Fall {
   private side=new V()
   private base=new Q()
   private gearVelocity=new V()
-  constructor(body:T.Object3D,point:T.Vector3,dir:T.Vector3,velocity:T.Vector3,private drop:T.Object3D,private obstacles:T.Box3[]){
+  private life:number
+  // The floor gives the height below a point. A body that goes over a railing
+  // starts with a push up and out, and needs longer to come to rest. Over is how
+  // far away the edge is, or zero to stay where the shot landed.
+  constructor(body:T.Object3D,point:T.Vector3,dir:T.Vector3,velocity:T.Vector3,private drop:T.Object3D,private obstacles:T.Box3[],
+    private floor:(x:number,y:number,z:number)=>number=()=>0,over=0){
     body.updateMatrixWorld(true)
+    const base=body.position.y
+    this.life=base?5.5:2.7
     const joint=(name:string)=>{
       let j=this.nodes.get(name)
       if(!j){
@@ -25,9 +32,10 @@ export class Fall {
         const pos=bone.getWorldPosition(new V())
         const radius=/hips|spine|chest/.test(name)?.16:/head|neck/.test(name)?.12:/toe|hand/.test(name)?.05:.085
         const power=.5+Math.max(0,1-pos.distanceTo(point))*2.2
-        const impulse=dir.clone().multiplyScalar(power*Math.min(1,pos.y*1.25))
+        const impulse=dir.clone().multiplyScalar(power*Math.min(1,(pos.y-base)*1.25))
         impulse.addScaledVector(velocity,.7);impulse.x+=(name.endsWith('L')?.15:-.15)
         impulse.y-=.16
+        if(over){const high=Math.min(1,(pos.y-base)/1.2);impulse.z=Math.max(2.1,over*2.5)+1.4*high;impulse.y+=2.7}
         j={bone,pos,prev:pos.clone().addScaledVector(impulse,-step),radius,rotation:bone.getWorldQuaternion(new Q())}
         this.nodes.set(name,j)
       }
@@ -84,19 +92,20 @@ export class Fall {
           const depth=radius-d.length()
           if(depth>0)pos.addScaledVector(d.normalize(),depth)
         }
-        if(pos.y<radius+.035){
-          pos.y=radius+.035
+        const ground=this.floor(pos.x,pos.y,pos.z)+radius+.035
+        if(pos.y<ground){
+          pos.y=ground
           prev.lerp(pos,.34)
         }
       }
     }
-    const item=this.drop
-    if(item.position.y>.1||this.gearVelocity.y>0){
+    const item=this.drop,rest=this.floor(item.position.x,item.position.y,item.position.z)+.1
+    if(item.position.y>rest||this.gearVelocity.y>0){
       this.gearVelocity.y-=9.81*step
       item.position.addScaledVector(this.gearVelocity,step)
       item.rotateX(5*step);item.rotateY(3*step)
-      if(item.position.y<=.1){
-        item.position.y=.1
+      if(item.position.y<=rest){
+        item.position.y=rest
         // Rifles and cases settle on their side, handhelds on their back.
         if(item.userData.flat)item.rotation.set(0,item.rotation.y,Math.PI/2)
         else item.rotation.set(Math.PI/2,item.rotation.y,.75)
@@ -106,7 +115,7 @@ export class Fall {
     }
   }
   update(dt:number){
-    if(this.elapsed>2.7)return
+    if(this.elapsed>this.life)return
     this.elapsed+=dt
     this.remainder+=dt
     while(this.remainder>=step){this.integrate();this.remainder-=step}

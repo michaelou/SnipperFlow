@@ -72,12 +72,24 @@ export class Crowd{
     this.fell(a)
   }
   private look(a:Actor,body:Actor,range:number){
-    const key=a.id+':'+body.id,far=a.body.position.distanceTo(body.body.position)
-    if(far>range*this.sight(body.body.position)||this.found.has(key)||!this.ground.sees(a.body.position,body.body.position))return
+    // Nobody in the street can look onto a roof. A lookout up there sees most of the street.
+    if(body.perch&&body.perch!==a.perch)return
+    const key=a.id+':'+body.id,above=a.perch&&!body.perch?1.8:1,far=a.body.position.distanceTo(body.body.position)/above
+    if(far>range*this.sight(body.body.position)||this.found.has(key)||!a.perch&&!this.ground.sees(a.body.position,body.body.position))return
     this.found.add(key)
     this.tell(a,'body',far)
   }
+  // From a roof or a balcony the only way is through the door.
+  private indoors(a:Actor){
+    const {x,z}=a.perch!.door
+    return [new T.Vector3(x,a.level,z)]
+  }
   private hide(a:Actor){
+    if(a.perch){
+      // Too badly hurt to walk: stay down behind the railing.
+      if(a.wounded&&a.wounded.region!=='arm'){a.plan='hide';a.timer=6}else a.go('run',this.indoors(a))
+      return
+    }
     const {x,z}=a.body.position
     const free=(px:number,pz:number)=>this.actors.every(o=>o===a||!o.alive||Math.hypot(o.goal.x-px,o.goal.z-pz)>1.1)
     const path=this.ground.route(a.body.position,(px,pz)=>Math.hypot(px-x,pz-z)>2.5&&this.ground.covered(px,pz)&&free(px,pz))
@@ -85,17 +97,22 @@ export class Crowd{
     a.plan='hide';a.timer=rand(5,8)
   }
   private leave(a:Actor){
+    if(a.perch){a.go('leave',this.indoors(a));return}
     const {exit}=a,path=this.ground.route(a.body.position,exit?(x,z)=>Math.hypot(x-exit.x,z-exit.z)<.8:this.ground.exit)
     if(path)a.go('leave',path);else this.home(a)
   }
+  // Someone who was held gets away from there as fast as they can.
+  free(a:Actor){a.release();this.leave(a)}
   private home(a:Actor){
     const to=a.post
     if(to.distanceTo(a.body.position)<.3){a.plan='patrol';return}
-    const path=this.ground.route(a.body.position,(x,z)=>Math.hypot(x-to.x,z-to.z)<.8)
+    const path=a.perch?[]:this.ground.route(a.body.position,(x,z)=>Math.hypot(x-to.x,z-to.z)<.8)
     if(a.plan==='hide')a.fear=.2
     if(path)a.go('return',[...path,to]);else {a.plan='hide';a.timer=6}
   }
   private panic(a:Actor){
+    // The script decides what a gunman and a hostage do.
+    if(a.grip)return
     a.fear=1;a.panics++
     // Hardened marks pay less attention to a stranger screaming than to one of their own.
     for(const o of this.actors)if(o!==a&&o.alive)this.tell(o,'shout',o.body.position.distanceTo(a.body.position)*(a.local&&!o.local?1.8:1),.3)
@@ -115,6 +132,14 @@ export class Crowd{
       if(to.x*Math.sin(watcher.body.rotation.y)+to.z*Math.cos(watcher.body.rotation.y)>0)this.look(watcher,o,13)
     }
     for(const a of this.actors){
+      if(a.inside>0){
+        // Out of sight behind a door. Come back out, or be gone for good.
+        a.inside-=dt
+        if(a.inside>0)continue
+        if(leaves(this.difficulty,a.panics,a.value)){this.events.escaped(a);continue}
+        a.alive=a.body.visible=true;a.gone=false;a.shadow.visible=a.perch?.kind==='roof'
+        a.fear=.2;this.home(a)
+      }
       if(!a.alive)continue
       if(a.bleed>0){
         a.bleed-=dt;a.drip-=dt
@@ -137,7 +162,10 @@ export class Crowd{
       }else if(a.plan==='call'){
         if(a.timer<=0){this.alarm=true;this.hide(a)}
       }else if(a.plan==='run'){
-        if(!a.path.length){a.plan='hide';a.timer=rand(5,9)}
+        if(!a.path.length){
+          a.plan='hide';a.timer=rand(5,9)
+          if(a.perch){a.inside=a.timer;a.alive=false;a.gone=true;a.body.visible=a.shadow.visible=false}
+        }
       }else if(a.plan==='hide'){
         // A round striking close by keeps them pinned.
         if(a.fear>1.3){a.timer=Math.max(a.timer,rand(3,5));a.fear=1}

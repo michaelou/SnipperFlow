@@ -145,7 +145,7 @@ export class Life{
       const guard=guards.shift()!,[x,z,r]=vip.lane
       const fits=([dx,dz]:number[])=>[-1,-.5,0,.5,1].every(k=>ground.open(x+dx+k*r,-z-dz))
       const side=[[1.5,.6],[-1.5,.6],[1.6,0],[-1.6,0],[0,1.4]].find(fits)
-      if(side&&vip.speed)guard.escort(vip,side[0],side[1])
+      if(side&&vip.speed&&!vip.perch)guard.escort(vip,side[0],side[1])
     }
   }
   // A new wave brings back residents who fell or fled.

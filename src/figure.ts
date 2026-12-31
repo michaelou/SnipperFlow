@@ -675,6 +675,16 @@ export function carbine(){
   m.part(0,.004,-.262,.03,.082,.03,dark,boxy)(.12)
   return m.bake(false)
 }
+// A pistol held like the carbine: muzzle down -Z, grip at the origin.
+export function pistol(){
+  const m=new Model(),black=0x17191b,dark=0x0d0e0f
+  m.box(0,.05,-.055,.026,.034,.185,black,boxy,steel);m.box(0,.026,-.05,.024,.018,.15,dark,boxy)
+  m.part(0,-.022,.012,.028,.1,.046,dark,boxy)(-.22)
+  m.box(0,.004,-.045,.008,.006,.05,dark,boxy);m.box(0,.07,-.135,.005,.009,.008,dark,boxy);m.box(0,.07,.03,.016,.008,.008,dark,boxy)
+  const g=new T.Group()
+  g.add(m.bake(false))
+  return g
+}
 export function accessory(kind:Prop){
   const m=new Model()
   if(kind==='case'){
