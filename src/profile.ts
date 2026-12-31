@@ -87,19 +87,22 @@ export function restore(p:Profile){
 }
 export function awards(){
   const c=career,wins=c.ratings.filter(Boolean).length,stars=c.ratings.reduce((a,b)=>a+b,0)
-  return [
-    ...[1,10,50,100,250,500].map(n=>['Mark '+n,c.kills>=n,'Confirm '+n+' marks']),
-    ...[1,5,10,15,20,25,30].map(n=>['Chapter '+n,wins>=n,'Clear '+n+' campaign contracts']),
-    ...[5,10,20,35,50].map(n=>[rankFor(n),level()>=n,'Reach level '+n]),
-    ['Clean sheet',c.perfect>0,'Complete a round without missing'],['In motion',c.moving>=10,'Hit 10 moving marks'],
-    ['Long view',c.far>=10,'Hit 10 distant marks'],['Hot streak',c.streak>=6,'Land six hits in a row'],
-    ['Collector',c.owned.length===8,'Own all rifles'],['Test pilot',c.rangeBest===10,'Clear the range in ten shots'],
-    ['Headhunter',c.headshots>=25,'Land 25 headshots'],['Holdout',c.waves>=5,'Reach wave 5 in Endless'],
-    ['Detective',c.modes[7]>=3,'Identify three unknown marks'],['Bad luck',c.modes[10]>=3,'Stage three accidents'],
-    ['Demolition',c.broken>=15,'Break 15 props'],['On call',c.dailies>=1,'Finish a daily contract'],
-    ['All terrain',c.mapBest.slice(0,6).every(Boolean),'Earn a payout on all six campaign maps'],['Expert',c.expert>0,'Win on Expert or Elite'],
-    ['Star player',stars>=45,'Earn 45 stars'],['Completionist',stars===90,'Earn all 90 stars']
-  ] as [string,boolean,string][]
+  const maps=c.mapBest.slice(0,6).filter(Boolean).length
+  // Name, what earns it, how far along the player is and where it is earned.
+  const list:[string,string,number,number][]=[
+    ...[1,10,50,100,250,500].map((n):[string,string,number,number]=>['Mark '+n,'Confirm '+n+(n>1?' marks':' mark'),c.kills,n]),
+    ...[1,5,10,15,20,25,30].map((n):[string,string,number,number]=>['Chapter '+n,'Clear '+n+' campaign contract'+(n>1?'s':''),wins,n]),
+    ...[5,10,20,35,50].map((n):[string,string,number,number]=>[rankFor(n),'Reach level '+n,level(),n]),
+    ['Clean sheet','Complete a round without missing',c.perfect,1],['In motion','Hit 10 moving marks',c.moving,10],
+    ['Long view','Hit 10 distant marks',c.far,10],['Hot streak','Land six hits in a row',c.streak,6],
+    ['Collector','Own all rifles',c.owned.length,8],['Test pilot','Clear the range in ten shots',Number(c.rangeBest===10),1],
+    ['Headhunter','Land 25 headshots',c.headshots,25],['Holdout','Reach wave 5 in Endless',c.waves,5],
+    ['Detective','Identify three unknown marks',c.modes[7],3],['Bad luck','Stage three accidents',c.modes[10],3],
+    ['Demolition','Break 15 props',c.broken,15],['On call','Finish a daily contract',c.dailies,1],
+    ['All terrain','Earn a payout on all six campaign maps',maps,6],['Expert','Win on Expert or Elite',c.expert,1],
+    ['Star player','Earn 45 stars',stars,45],['Completionist','Earn all 90 stars',stars,90]
+  ]
+  return list.map(([name,desc,value,goal])=>({name,desc,value:Math.min(value,goal),goal,done:value>=goal}))
 }
 export function settle(c:Profile,m:Contract,r:Result){
   if(m.range){
