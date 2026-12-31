@@ -30,13 +30,15 @@
       <h1>SNIPER <span>FLOW</span></h1>
       <nav aria-label="Main menu">
         <button id="play" class="accent"><i data-lucide="crosshair"></i>Free Hunt<i data-lucide="chevrons-right"></i></button>
-        <button id="missions"><i data-lucide="map"></i>Campaign</button>
-        <button id="contracts"><i data-lucide="scan"></i>Contracts</button>
-        <button id="armory"><svg viewBox="0 0 32 24" stroke="none" fill="currentColor"><path d="M0 12h6l3-3h4V7h-3V4h3v.8h5V4h4v3h-5v2h7v1h6V9h2v3h-8v1h-6l1 5h-4l-1-5h-2l-1 5H8l1-5H7l-6 4H0zM14 7v2h2V7z" fill-rule="evenodd"/></svg>Armory</button>
+        <button id="missions"><i data-lucide="map"></i>Campaign<em></em></button>
+        <button id="contracts"><i data-lucide="scan"></i>Contracts<em></em></button>
+        <button id="armory"><svg viewBox="0 0 32 24" stroke="none" fill="currentColor"><path d="M0 12h6l3-3h4V7h-3V4h3v.8h5V4h4v3h-5v2h7v1h6V9h2v3h-8v1h-6l1 5h-4l-1-5h-2l-1 5H8l1-5H7l-6 4H0zM14 7v2h2V7z" fill-rule="evenodd"/></svg>Armory<em></em></button>
         <button id="loadouts"><i data-lucide="layers"></i>Loadouts</button>
-        <button id="awards"><i data-lucide="trophy"></i>Achievements</button>
-        <button id="stats"><i data-lucide="chart-no-axes-column"></i>Statistics</button>
-        <button id="settings"><i data-lucide="settings"></i>Settings</button>
+        <div class="minor">
+          <button id="awards"><i data-lucide="trophy"></i>Achievements</button>
+          <button id="stats"><i data-lucide="chart-no-axes-column"></i>Statistics</button>
+          <button id="settings"><i data-lucide="settings"></i>Settings</button>
+        </div>
       </nav>
     </section>
     <div id="storage" role="status"></div><footer>
@@ -52,7 +54,7 @@
     <canvas id="world"></canvas>
     <canvas id="overlay"></canvas>
     <div id="hud">
-      <div id="objective"><small>The Harbor</small><b id="count"></b><span id="timer"></span><span id="note"></span><ul id="clues"></ul></div>
+      <div id="objective"><small>The Harbor</small><b id="count"></b><div id="progress"></div><span id="timer"></span><span id="note"></span><ul id="clues"></ul></div>
       <div id="payout"></div>
       <div id="ammo"></div>
       <div id="guide"></div>
@@ -61,6 +63,18 @@
     <div id="autopsy" hidden></div>
     <div id="skip"><kbd>Space</kbd> Skip</div>
   </section>
-  <dialog><section id="panel"></section></dialog>
+  <section id="loading" hidden>
+    <img alt="">
+    <div class="shade"></div>
+    <div class="words">
+      <p id="where"></p>
+      <h2></h2>
+      <p id="goal"></p>
+      <div id="load" role="progressbar" aria-label="Loading the mission" aria-valuemin="0" aria-valuemax="100"><span class="mil"></span><div><span class="mil gold"></span></div></div>
+      <p id="doing"></p>
+      <p id="tip"></p>
+    </div>
+  </section>
+  <dialog><img id="scene" alt=""><section id="panel"></section></dialog>
   <script type="module" src="/src/main.ts"></script>
 </body></html>

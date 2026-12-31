@@ -4,7 +4,7 @@ import type {Actor} from './actors'
 
 const gold='#ffad39'
 export function optics(ctx:CanvasRenderingContext2D,camera:T.PerspectiveCamera,actors:Actor[],point:T.Vector2,zoom:number,steady:boolean,scan:boolean,flash:number,difficulty:number,gun:number,breath:number,rain:boolean,time:number,hidden:boolean,wanted:ReadonlySet<Actor>|undefined,
-  scope:{mil:number,dial:{up:number,right:number},wind:{x:number},winded:boolean,show:boolean}){
+  scope:{mil:number,dial:{up:number,right:number},wind:{x:number},winded:boolean,lungs:number,show:boolean}){
   const w=innerWidth,h=innerHeight,x=point.x,y=point.y
   const rad=Math.min(w,h)*.47
   ctx.clearRect(0,0,w,h)
@@ -18,12 +18,12 @@ export function optics(ctx:CanvasRenderingContext2D,camera:T.PerspectiveCamera,a
   }
   function label(msg:string,px:number,py:number,color:string){
     ctx.fillStyle='#080d11d9'
-    const size=ctx.measureText(msg).width+18
-    ctx.fillRect(px-size/2,py-13,size,26)
+    const size=ctx.measureText(msg).width+20,tall=Math.max(26,h*.031)
+    ctx.fillRect(px-size/2,py-tall/2,size,tall)
     ctx.fillStyle=color;ctx.fillText(msg,px,py)
   }
   ctx.textAlign='center';ctx.textBaseline='middle'
-  ctx.font='500 '+Math.max(12,Math.round(h*.016))+'px "IBM Plex Mono",monospace'
+  ctx.font='600 '+Math.max(15,Math.round(h*.0205))+'px "Barlow Condensed",sans-serif'
   if(zoom){
     const lens=ctx.createRadialGradient(x,y,rad*.34,x,y,rad)
     lens.addColorStop(0,'#00000000');lens.addColorStop(.72,'#151c2b21');lens.addColorStop(.95,'#000b1994');lens.addColorStop(1,'#000b')
@@ -64,7 +64,14 @@ export function optics(ctx:CanvasRenderingContext2D,camera:T.PerspectiveCamera,a
     }
     ring(2.2,2,'#1d0e06');ring(1,2.4,'#ff401e')
     label(zoom+'×',x-rad*.33,y+rad*.71,'white')
-    label(scope.winded?'OUT OF BREATH':steady?'STEADY '+breath.toFixed(1)+'s':'SHIFT • STEADY',x+rad*.27,y+rad*.71,scope.winded?'#ff785e':steady?gold:'white')
+    // Breath drains around the lower right of the lens.
+    const lung=Math.max(0,Math.min(1,breath/scope.lungs)),tone=scope.winded?'#ff785e':steady?gold:'#ffffffb0'
+    if(steady||scope.winded||lung<.995){
+      const arc=(from:number,to:number,color:string)=>{ctx.beginPath();ctx.arc(x,y,rad*.955,from,to);ctx.lineWidth=5;ctx.strokeStyle=color;ctx.stroke()}
+      arc(.3,1.2,'#0009')
+      if(lung)arc(1.2-.9*lung,1.2,tone)
+    }
+    label(scope.winded?'OUT OF BREATH':steady?'STEADY '+breath.toFixed(1)+'s':'SHIFT TO STEADY',x+rad*.27,y+rad*.71,scope.winded?'#ff785e':steady?gold:'white')
     if(scope.show){
       const {up,right}=scope.dial,way=(v:number,plus:string,minus:string)=>v?(v>0?plus:minus)+Math.abs(v).toFixed(1):'0.0'
       label('DIAL '+way(up,'↑','↓')+' '+way(right,'→','←')+'  •  WIND '+(scope.wind.x>0?'→':'←')+' '+Math.abs(scope.wind.x).toFixed(1)+' M/S',x,y+rad*.84,gold)

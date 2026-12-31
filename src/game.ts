@@ -39,6 +39,9 @@ const pace=()=>[1.8,1,.62][career.duration]
 // Seconds for a sound at the mark to reach the shooter.
 const lag=(p:T.Vector3)=>origin.distanceTo(p)/343
 
+// Reports how far a mission has loaded, from 0 to 1, and waits for the screen to draw it.
+// Before a long job, pass where it will end and about how many seconds it takes.
+export type Progress=(done:number,doing?:string,seconds?:number)=>Promise<void>
 export class Game{
   private canvas=$('world') as HTMLCanvasElement
   private ctx=($('overlay') as HTMLCanvasElement).getContext('2d')!
@@ -236,8 +239,10 @@ export class Game{
     this.ctx.canvas.width=w*px;this.ctx.canvas.height=h*px
     this.ctx.setTransform(px,0,0,px,0,0)
   }
-  start(m:Contract,kit:Kit){
+  // Each step hands the screen back, so the loading screen can draw between them.
+  async start(m:Contract,kit:Kit,step:Progress){
     this.stop()
+    await step(this.rifle?0:.18,'Building '+maps[m.map],1.2)
     this.mission=m
     this.spec=equipment(kit)
     this.vision=0;this.sway=new Sway(this.spec.breath)
@@ -255,6 +260,7 @@ export class Game{
     origin.y=this.port.long?60:20
     this.camera.far=this.port.long?2200:1000
     this.solid=new Solid(this.port.yard)
+    await step(.19,'Loading your rifle')
     this.rifle=new Rifle(this.port.sky,this.spec)
     ambience(m.map,m.weather,this.spec.gun)
     cinema.prepare(approach/pace(),spin/Math.PI/2)
@@ -264,7 +270,8 @@ export class Game{
       a.body.visible=a.shadow.visible=!m.range
       a.soften(career.quality>1);a.setDifficulty(m.difficulty);a.helmet(m.difficulty===0)
     }
-    this.prepare()
+    await this.prepare(step)
+    await step(.97,'Sending people out')
     this.result={kills:0,shots:0,score:0,civilians:0,time:0,streak:0,ids:[],moving:0,far:0,broken:0,reason:'',won:false,
       escaped:[],headshots:0,wave:Number(m.mode===6),alarm:false,targets:0,wrong:0,lost:false,exposed:false,spent:false}
     this.scenario=undefined;this.stormy=0
@@ -285,6 +292,8 @@ export class Game{
     $('objective').querySelector('small')!.textContent=maps[m.map]+' • '+m.name
     this.notify(objective(m),5)
     this.resume()
+    // The player may have left while it loaded.
+    if(document.hidden||!document.hasFocus())this.pause()
   }
   private populate(){
     this.ground=new Ground(this.port.yard,origin,this.port.long)
@@ -324,25 +333,40 @@ export class Game{
     this.notify('Wave '+r.wave+'  •  '+difficulties[this.difficulty],2.4)
   }
   // Build the anatomy and compile its shaders before the first shot needs them.
-  private prepare(){
-    this.camera.near=.19;this.camera.updateProjectionMatrix()
+  private async prepare(step:Progress){
+    const {renderer,camera,lens}=this,inside=career.gore>1&&!this.interior
+    camera.near=.19;camera.updateProjectionMatrix()
+    await step(.25,'Preparing the graphics')
     // Ask for every shader first, so the driver can build them side by side.
-    this.renderer.compile(this.scene,this.camera);this.renderer.compile(this.lens.closeup,this.camera)
-    this.lens.render(this.renderer,this.scene,this.camera,0)
-    this.people.anatomy()
-    if(career.gore<2||this.interior)return
-    this.interior=new Interior(this.people.anatomy(),this.env)
-    const mark=this.actors[0],still=new V()
+    renderer.compile(this.scene,camera);renderer.compile(lens.closeup,camera);this.rifle.compile(renderer)
+    if(inside)await step(.57,undefined,2)
+    const organs=this.people.anatomy()
+    const mark=this.actors[0],still=new V(),view=camera.clone(),at=mark.body.position
     const f={mark,path:{entry:still,exit:still,from:still,to:still},report:{fractures:[]}} as unknown as Flight
-    this.stage(f)
-    // Draw it once, unseen, so the geometry is on the graphics card as well.
-    const view=this.camera.clone(),at=mark.body.position
-    view.position.set(at.x,at.y+1.2,at.z+4);view.lookAt(at.x,at.y+1,at.z);view.updateMatrixWorld()
-    const seen=mark.body.visible;mark.body.visible=true;this.bullet.visible=true
-    this.renderer.compile(this.lens.closeup,view)
-    this.lens.xray(this.renderer,this.scene,view,1)
-    this.bullet.visible=false;mark.body.visible=seen
-    this.unstage(f)
+    // Look inside someone, unseen.
+    const peek=(draw:()=>void)=>{
+      this.stage(f)
+      const seen=mark.body.visible;mark.body.visible=this.bullet.visible=true
+      draw()
+      this.bullet.visible=false;mark.body.visible=seen
+      this.unstage(f)
+    }
+    if(inside){
+      this.interior=new Interior(organs,this.env)
+      view.position.set(at.x,at.y+1.2,at.z+4);view.lookAt(at.x,at.y+1,at.z);view.updateMatrixWorld()
+      peek(()=>renderer.compile(lens.closeup,view))
+    }
+    const shaders=renderer.info.programs as unknown as {isReady():boolean}[],waiting=()=>shaders.filter(p=>!p.isReady()).length
+    const total=waiting(),since=performance.now()
+    for(let left=total;left||!this.port.sky.image&&performance.now()-since<4000;left=waiting()){
+      // The last few shaders take the longest, so time counts for half.
+      const ready=1-left/Math.max(1,total),waited=1-Math.exp((since-performance.now())/1200)
+      await step(.57+.3*(ready+waited)/2)
+    }
+    await step(.87)
+    // Draw everything once, so the geometry is on the graphics card as well.
+    lens.render(renderer,this.scene,camera,0)
+    if(inside){await step(.93);peek(()=>lens.xray(renderer,this.scene,view,1))}
   }
   private figure(f:Flight){
     const body=f.ghost??f.mark.body
@@ -1004,7 +1028,7 @@ export class Game{
     }
     if(!mark)return
     const text=Math.round(origin.distanceTo(mark.p))+' M  •  DIAL '+(this.solution(mark.p)?.text??'—'),c=this.ctx
-    c.save();c.textAlign='center';c.textBaseline='middle';c.font='500 14px "IBM Plex Mono",monospace'
+    c.save();c.textAlign='center';c.textBaseline='middle';c.font='600 17px "Barlow Condensed",sans-serif'
     const w=c.measureText(text).width+24,y=mark.y-Math.max(44,this.zoom*5)
     c.fillStyle='#080d11d9';c.fillRect(mark.x-w/2,y-13,w,26)
     c.fillStyle='#ffad39';c.fillText(text,mark.x,y);c.restore()
@@ -1037,7 +1061,7 @@ export class Game{
     const status=person.status
     const body=unknown?'<small>'+(person.tagged?'Tagged suspect':'Unidentified')+'</small><strong>Unknown</strong><em>Check the clues</em>'+
       '<div>Range <b>'+meters+' M</b></div>'+this.advice(person,meters)+'<div>Status <b>'+status+'</b></div><div>F <b>'+(person.tagged?'Remove tag':'Tag suspect')+'</b></div>':
-      (person.value>0?'<i class="face" style="background-position:'+person.id%5*25+'% '+(person.id<5?0:100)+'%"></i>':'')+'<small>'+(person.value<0?'Civilian • Hold fire':'Target identified')+'</small><strong>'+person.identity+'</strong><em>'+person.name+'</em>'+
+      (person.value>0?'<i class="face" style="background-position:'+person.id%5*25+'% '+(person.id<5?0:100)+'%"></i>':'')+'<small>'+(person.value<0?'Civilian • Hold fire':'Target identified')+'</small><strong>'+person.identity+'</strong>'+(person.value<0?'':'<em>'+person.name+'</em>')+
         '<div>Range <b>'+meters+' M</b></div>'+(person.value>0?this.advice(person,meters):'')+'<div>'+(person.value<0?'Penalty':'Bounty')+' <b>'+cash(this.worth(person))+'</b></div><div>Status <b>'+status+'</b></div>'
     if(p.innerHTML!==body)p.innerHTML=body
   }
@@ -1046,22 +1070,35 @@ export class Game{
     $('hud').hidden=!!this.flight
     $('skip').hidden=!this.flight
     if(this.flight)return
-    const m=this.mission
-    const count=m.mode===6?pad(r.kills)+' marks • Wave '+r.wave+' • '+r.escaped.length+' / '+limit+' escaped':m.mode===1?cash(r.score)+' / '+cash(m.goal):
-      pad(progress(m,r))+' / '+pad(m.goal)+(m.mode>=scripted?m.mode===8?' targets':' target':m.wanted!==undefined||m.security?' • '+objective(m):m.range?' plates':' marks')
-    if($('count').textContent!==count)$('count').textContent=count
-    const clues=this.clues.map(c=>'<li>'+c+'</li>').join('')
-    if($('clues').innerHTML!==clues)$('clues').innerHTML=clues
-    const note=[this.scenario?.note,thunder(m.weather,r.time)?'Thunder • Shots go unheard':''].filter(Boolean).join('  •  ')
-    if($('note').textContent!==note)$('note').textContent=note
-    const time=clock(m.seconds?Math.ceil(Math.max(0,m.seconds-r.time)):r.time)
-    if($('timer').textContent!==time)$('timer').textContent=time
-    const amount=cash(r.score)
-    if($('payout').textContent!==amount)$('payout').textContent=amount
-    const ammo='<small>'+(this.reload?'Reloading':!this.ammo?'R • Reload':this.spec.name)+'</small><br><strong>'+pad(this.ammo)+'</strong> / '+(this.unlimited?'∞':pad(this.reserve))
-    if($('ammo').innerHTML!==ammo)$('ammo').innerHTML=ammo
-    const guide=(this.zoom?'RMB / Q / Esc Exit scope　 Wheel Zoom　 Shift Steady　 '+(this.hidden?'F Tag　 ':'')+(this.port.long?'Arrows Dial　 0 Zero　 ':'')+'R Reload　 P Pause':'RMB Scope　 LMB Fire　 '+(this.hidden?'F Tag　 ':this.difficulty<4?'Tab Bounties　 ':'')+'R Reload　 Esc Pause')+(this.canReplay?'　 V Replay':'')+(this.spec.vision?'　 N Vision':'')
-    if($('guide').textContent!==guide)$('guide').textContent=guide
+    const m=this.mission,done=progress(m,r)
+    this.put('count',m.mode===6?pad(r.kills)+' marks • Wave '+r.wave+' • '+r.escaped.length+' / '+limit+' escaped':m.mode===1?cash(r.score)+' / '+cash(m.goal):
+      pad(done)+' / '+pad(m.goal)+(m.mode>=scripted?m.mode===8?' targets':' target':m.wanted!==undefined||m.security?' • '+objective(m):m.range?' plates':' marks'))
+    // One notch for each mark, or a scale when the goal is money.
+    this.put('progress',m.mode===6||m.goal===1?'':m.mode===1?'<span class="mil gold" style="--v:'+Math.max(0,Math.min(100,Math.floor(done/m.goal*100)))+'%"></span>':
+      Array.from({length:m.goal},(_,i)=>'<i'+(i<done?' class="on"':'')+'></i>').join(''))
+    this.put('clues',this.clues.map(c=>'<li>'+c+'</li>').join(''))
+    this.put('note',[this.scenario?.note,thunder(m.weather,r.time)?'Thunder • Shots go unheard':''].filter(Boolean).join('  •  '))
+    const left=m.seconds?Math.ceil(Math.max(0,m.seconds-r.time)):Infinity
+    this.put('timer',clock(left<Infinity?left:r.time))
+    $('timer').classList.toggle('late',left<=20)
+    if(this.put('payout',cash(r.score))&&r.score!==this.paid){
+      const gain=r.score>this.paid
+      if(r.time>.1)$('payout').animate([{color:gain?'#ffa52d':'#ff785e',transform:'scale(1.35)'},{color:'#faf8f1',transform:'none'}],{duration:620,easing:'ease-out'})
+      this.paid=r.score
+    }
+    this.put('ammo','<small'+(this.ammo?'':' class="late"')+'>'+(this.reload?'Reloading':!this.ammo?'<kbd>R</kbd> Reload':this.spec.name)+'</small><div><strong>'+pad(this.ammo)+'</strong> / '+(this.unlimited?'∞':pad(this.reserve))+'</div><span class="rounds'+(this.reload?' loading':'')+'">'+
+      Array.from({length:this.capacity},(_,i)=>'<i'+(i<this.ammo?' class="on"':'')+'></i>').join('')+'</span>')
+    if(this.reload)$('ammo').style.setProperty('--loaded',Math.round(100-this.reload/this.spec.reload*100)+'%')
+    const key=(k:string,what:string)=>'<span>'+k.split(' ').map(x=>'<kbd>'+x+'</kbd>').join(' ')+' '+what+'</span>'
+    this.put('guide',(this.zoom?key('RMB','Exit scope')+key('Wheel','Zoom')+key('Shift','Steady')+(this.hidden?key('F','Tag'):'')+(this.port.long?key('Arrows','Dial')+key('0','Zero'):'')+key('R','Reload')+key('P','Pause'):
+      key('RMB','Scope')+key('LMB','Fire')+(this.hidden?key('F','Tag'):this.difficulty<4?key('Tab','Bounties'):'')+key('R','Reload')+key('Esc','Pause'))+(this.canReplay?key('V','Replay'):'')+(this.spec.vision?key('N','Vision'):''))
+  }
+  private shown=new Map<string,string>()
+  private paid=0
+  // The page is only touched when what it shows has changed.
+  private put(id:string,html:string){
+    if(this.shown.get(id)===html)return false
+    this.shown.set(id,html);$(id).innerHTML=html;return true
   }
   private tick=(now:number)=>{
     if(!this.active)return
@@ -1113,7 +1150,7 @@ export class Game{
         this.ctx.clearRect(0,0,innerWidth,innerHeight)
       }else{
         const person=optics(this.ctx,this.camera,this.actors,this.aim,this.zoom,this.holding,this.scan,Math.max(0,this.recoil-.52)*4,this.difficulty,this.spec.gun,this.sway.breath,this.mission.weather===2,r.time,this.hidden,this.scenario?.targets,
-          {mil:innerHeight/2/Math.tan(this.camera.fov*Math.PI/360)/1000,dial:this.dial,wind:air,winded:this.sway.winded,show:!!this.port.long||!!this.dial.up||!!this.dial.right})
+          {mil:innerHeight/2/Math.tan(this.camera.fov*Math.PI/360)/1000,dial:this.dial,wind:air,winded:this.sway.winded,lungs:this.spec.breath,show:!!this.port.long||!!this.dial.up||!!this.dial.right})
         if(this.mission.range&&this.port.long&&this.zoom)this.coach()
         this.under=person
         this.identify(person,dt)

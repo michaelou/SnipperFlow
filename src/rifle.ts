@@ -182,6 +182,7 @@ export class Rifle{
     m.bake(false)
   }
   dispose(){dispose(this.scene)}
+  compile(renderer:T.WebGLRenderer){renderer.compile(this.scene,this.camera)}
   inspect(renderer:T.WebGLRenderer,angle:number){
     this.left.visible=this.right.visible=this.flash.visible=false
     this.magazine.position.set(0,-.104,-.205)

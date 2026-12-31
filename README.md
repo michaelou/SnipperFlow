@@ -52,6 +52,8 @@ Copper Canyon opens at level 5 for contracts in any mode. It has no campaign mis
 
 **Weather changes the job.** Heavy rain halves how well people hear a shot, and thunder hides it completely: lightning strikes every 17 seconds, and the screen tells you when to fire. Snow softens shots and shortens sight a little. In fog, people notice a body only from close by. At night they barely notice one in the dark, so shoot out the lamps first.
 
+**Menus** fill the screen with the chosen location behind them. Tabs along the top move between Campaign, Contracts, Armory, Loadouts, Achievements, Statistics and Settings, and the left and right arrow keys switch tabs. Pick a contract to read its briefing beside the list, then deploy from there. Pausing shows the controls. A loading screen shows the contract and the progress while a mission loads. The first mission takes longest.
+
 **Armory** offers eight rifles, each with its own bullet speed, grouping, penetration and noise.
 
 | Rifle | Best at |
