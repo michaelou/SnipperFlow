@@ -97,7 +97,8 @@ export class Crowd{
   }
   private panic(a:Actor){
     a.fear=1;a.panics++
-    for(const o of this.actors)if(o!==a&&o.alive)this.tell(o,'shout',o.body.position.distanceTo(a.body.position),.3)
+    // Hardened marks pay less attention to a stranger screaming than to one of their own.
+    for(const o of this.actors)if(o!==a&&o.alive)this.tell(o,'shout',o.body.position.distanceTo(a.body.position)*(a.local&&!o.local?1.8:1),.3)
     if(this.alert&&a.value>0&&!a.wounded){
       a.plan='call';a.timer=report;this.events.calling(a)
     }else if(a.exit&&!a.wounded)this.leave(a)

@@ -3,10 +3,13 @@ import {Model,pipe,oval,cube,lamp} from './model'
 import {harbor} from './harbor'
 import {canyon} from './canyon'
 import {debris} from './debris'
+import {building,type Place as Site} from './facades'
+import {Garden,sway} from './plants'
+import {car,drivable,kinds,paints,reflections,type Look} from './cars'
 import {skies,storm,type Contract} from './content'
 
 const V=T.Vector3, dark=0x252f39, ivory=0xe6dcc6
-function district(scene:T.Scene,id:number){
+function district(scene:T.Scene,id:number,weather:number,quality:number){
   const sky=new T.TextureLoader().load(skies[id])
   sky.colorSpace=T.SRGBColorSpace
   const panorama=new T.Mesh(new T.PlaneGeometry(1152,384),new T.MeshBasicMaterial({map:sky,fog:false}))
@@ -17,7 +20,8 @@ function district(scene:T.Scene,id:number){
   Object.assign(sun.shadow.camera,{left:-85,right:85,top:60,bottom:-60,far:240})
   sun.shadow.normalBias=.035;sun.shadow.bias=-.0002
   scene.add(sun,sun.target,new T.HemisphereLight(0xfffaff,0x939aad,1.58),panorama)
-  const yard=new Model(),box=yard.box.bind(yard),obstacles:T.Box3[]=[]
+  const yard=new Model(),extra=new Model(),box=yard.box.bind(yard),obstacles:T.Box3[]=[]
+  const night=weather===5||id===4,site:Site={id,night:weather===5,dim:weather>0}
   const city=id===1,desert=id===2,ice=id===3,neon=id===4,island=id===5
   const facade=[0,0xaeaaa2,0xbc905e,0x684d40,0x29304c,0xfff6dc][id]
   const ground=[0,0x938e88,0xe1b478,0xc3d3de,0x414458,0xddcdb3][id]
@@ -46,79 +50,33 @@ function district(scene:T.Scene,id:number){
   texture.wrapS=texture.wrapT=T.RepeatWrapping;texture.repeat.set(28,20);texture.anisotropy=8
   const plane=new T.Mesh(new T.PlaneGeometry(168,120),new T.MeshStandardMaterial({map:texture,color:ground,roughness:neon?.24:.87}))
   plane.rotation.x=-Math.PI/2;plane.position.z=-86;plane.receiveShadow=true;scene.add(plane)
-  const shade=new T.MeshBasicMaterial({transparent:true,opacity:.32,depthWrite:false,color:0x10131b})
+  const shade=new T.MeshBasicMaterial({map:halo(),transparent:true,opacity:.62,depthWrite:false,color:0x10131b})
   const shadow=new Model(),disc=new T.CircleGeometry(.5,16).rotateX(-Math.PI/2)
   const contact=(x:number,z:number,w:number,d:number)=>shadow.box(x,.044,z,w,1,d,0xffffff,disc,shade)
   const cladding=new T.MeshStandardMaterial({map:texture,vertexColors:true,roughness:.7})
   const walls=new T.CanvasTexture(tile)
   walls.wrapS=walls.wrapT=T.RepeatWrapping;walls.repeat.set(3,2)
   cladding.map=walls
+  const garden=new Garden(yard),grown:number[]=[]
   function tree(x:number,z:number,h:number){
-    contact(x,z,h*.67,h*.48)
-    box(x,h/2,z,.36,h,.36,0x614738,pipe)
-    if(ice){
-      for(let j=0;j<11;j++){
-        const w=h*(.41-j*.032),y=h*(.29+j*.073)
-        box(x,y,z,w,h*.33,w,0x1e3333,cone)
-        for(let k=0;k<6;k++){
-          const a=k*1.047+j*1.7,r=w*(.22+Math.random()*.09)
-          const bx=x+Math.sin(a)*r,bz=z+Math.cos(a)*r
-          yard.part(bx,y,bz,r*.9,.32,r*2.35,0x21413f,oval)(.47,a)
-          yard.part(bx,y+.16,bz,r*.83,.2,r*2.26,0xdbe2ed,oval)(.43,a)
-        }
-      }
-    }else if(island||desert){
-      for(let j=0;j<13;j++){
-        const a=j*2.4,r=h*.25
-        yard.part(x+Math.sin(a)*r,h+.35-j*.06,z+Math.cos(a)*r,.78,.28,r*2.5,j%2?0x708735:0x416338,oval)(j*.067-.23,a)
-        yard.beam([x,h,z],[x+Math.sin(a)*r*1.8,h+.5-j*.1,z+Math.cos(a)*r*1.8],.07,0x718147)
-      }
-    }else for(let j=0;j<32;j++){
-      const r=Math.random()*2.2
-      box(x+Math.sin(j)*r,h-Math.random()*2.25,z+Math.cos(j)*r,1.9,1.76,1.6,[0x617141,0x42543a,0x36472a][j%3],oval)
+    // Real shadows make the painted one unnecessary.
+    if(!quality)contact(x,z,h*.67,h*.48)
+    if(ice)garden.spruce(x,z,h)
+    else if(island||desert)garden.palm(x,z,h,desert)
+    else{
+      garden.broad(x,z,h,neon&&Math.random()<.6)
+      box(x,.02,z,1.7,.04,1.7,0x2b2622);for(const s of [-1,1]){box(x+s*.87,.05,z,.09,.1,1.83,0x77736b);box(x,.05,z+s*.87,1.83,.1,.09,0x77736b)}
     }
-  }
-  function building(x:number,z:number,floors:number){
-    const h=floors*3.6
-    box(x,h/2,z,15.7,h,10,facade,cube,cladding)
-    for(const s of [-1,1]){
-      box(x+7.61*s,h/2,z+5.1,.23,h,.19,ivory)
-      for(let j=0;j<floors;j++)for(let k=-2;k<=2;k++)
-        box(x+s*7.85,1.88+j*3.6,z+k*1.9,.15,2.25,1.54,glass)
-    }
-    if(!ice){
-      box(x-3,h+1,z,4,1.8,3.5,dark)
-      for(let k=0;k<8;k++)box(x-3,h+.62+k*.15,z+1.77,3.9,.06,.04,0x889399)
-      box(x+3.1,h+1.8,z,.093,3.6,.12,dark)
-      box(x+3.1,h+3.57,z,.16,.17,.16,0xff8844,cube,lamp)
-    }
-    box(x,h+.23,z,16.3,.46,10.6,ice?0xf7fbff:ivory)
-    for(let i=0;i<floors;i++){
-      const y=i*3.6+1.85
-      for(let j=-3;j<=3;j++){
-        box(x+j*2.1,y,z+5.03,desert?1.1:1.9,desert?1.38:2.5,.12,glass)
-        if(city||neon||island){
-          box(x+j*2.1,y,z+5.1,.043,2.5,.04,0x94a1a1)
-          box(x+j*2.1,y+.69,z+5.1,1.9,.06,.04,0x849498)
-          if(!i)box(x+j*2.1,y+.11,z+5.37,2,.1,.76,facade)
-        }
-        if((j+2*i+Math.round(x))%4===0)box(x+j*2.1,y+.75,z+5.11,1,.12,.02,0xffd69b,cube,lamp)
-      }
-      box(x,y+1.57,z+5.22,15.8,.22,island?3:.82,ice?ivory:facade)
-      if(neon)box(x,y+1.5,z+5.64,15.8,.08,.05,i%2?0x16e9ff:0xff1a94,cube,lamp)
-    }
-    if(ice)for(const s of [-1,1])yard.part(x+s*4,h+1.62,z,9.4,.46,11.4,0xe3edf5)(0,0,-s*.4)
-    if(desert){
-      box(x,h+1.2,z,3.3,2.4,3.3,0x635749,pipe)
-      for(let i=0;i<3;i++)box(x,h+.45+i*.82,z,3.4,.08,3.4,dark,pipe)
-      box(x-6,h+3,z,.1,6,.1,dark)
-    }
-    if(island)for(const s of [-1,1])box(x+s*7,h/2,z+6,.45,h,.45,ivory)
   }
   for(const s of [-1,1]){
-    for(let j=0;j<5;j++)building(s*(42+6*j),-56-j*16,city?5+j:neon?4+j%3:island?2:1+j%2)
-    for(let j=0;j<3;j++)building(s*(23+17*j),-132,city?3+j:neon?2+j:1+j%2)
-    for(let j=0;j<(ice?13:7);j++)tree(s*(15+Math.random()*55),-119-Math.random()*7,4+Math.random()*8)
+    for(let j=0;j<5;j++)building(yard,extra,garden,s*(42+6*j),-56-j*16,city?5+j:neon?4+j%3:island?2:1+j%2,site,j+Number(s>0),j?undefined:-4*s)
+    for(let j=0;j<3;j++)building(yard,extra,garden,s*(23+17*j),-132,city?3+j:neon?2+j:1+j%2,site,j+1+Number(s>0),j?undefined:2*s)
+    for(let j=0;j<(ice?13:7);j++){
+      // Keep the crowns off the shopfronts, and the trunks out of the doorways.
+      let x=0,tries=0
+      do{x=15+Math.random()*55;if(Math.abs(x-25)<2.2)x+=4.5}while(tries++<30&&grown.some(g=>Math.abs(g-s*x)<(ice?2.4:3.8)))
+      grown.push(s*x);tree(s*x,-118.8-Math.random()*4.4,ice?4+Math.random()*8:4.6+Math.random()*4.6)
+    }
     for(let j=0;j<4;j++)tree(s*(29+6*j),-53-j*14,6+j%3)
   }
   for(const z of [-49,-73,-98]){
@@ -132,12 +90,12 @@ function district(scene:T.Scene,id:number){
       for(const s of [-1,1])box(0,.07,z+s*3.5,110,.14,.24,ground)
     }
     for(const x of [-35,-24,-10,10,24,35]){
-      contact(x,z-4.8,5.1,1.92)
+      contact(x,z-4.8,5.4,2.7)
       box(x,.39,z-4.9,3.4,.78,1.2,facade)
       obstacles.push(new T.Box3(new V(x-1.7,0,z-5.5),new V(x+1.7,.79,z-4.3)))
       if(desert)for(let k=-2;k<=2;k++)box(x+k*.66,.93,z-4.9,.8,.42,1.1,0xa08c63,oval)
       else if(ice)box(x,.84,z-4.9,3.53,.14,1.29,ivory)
-      else for(let j=-3;j<=3;j++)box(x+j*.43,.93,z-4.9,.94,.71,.99,0x49643d,oval)
+      else garden.hedge(x,.76,z-4.9,3.25,.52,1.02,!neon&&Math.random()<.5)
     }
     // Side streets, parking bays and crosswalks.
     if(city||neon){
@@ -178,19 +136,12 @@ function district(scene:T.Scene,id:number){
   const layout=city?[-29,-15,2,32]:neon?[-39,-17,-5,9,24]:desert?[-23,-4,17,36]:ice?[-30,8,29]:[-21,3,28]
   for(const z of [-65,-94,-115])for(const offset of layout){
     const x=offset+Math.sin(z+offset)*4
-    contact(x,z,6,3)
+    contact(x,z,6.6,3.6)
     if(city||neon){
-      const paint=neon?0x1d2534:[0x57595c,0x962d23,0xe2d6c6,0xc18933][Math.floor(Math.random()*4)]
-      box(x,.6,z,4.73,.8,1.88,paint)
-      box(x-.18,1.16,z,2.8,.61,1.7,0x182531)
-      box(x-.18,1.51,z,2.74,.11,1.73,paint)
-      for(const s of [-1,1]){
-        yard.part(x+s*1.47,.37,z,.78,1.97,.78,0x151719,pipe)(Math.PI/2)
-        yard.part(x+s*1.47,.37,z,.46,1.99,.46,0x858984,pipe)(Math.PI/2)
-        box(x-.23,1.2,z+s*.85,.13,.54,.04,paint)
-        yard.part(x+s*1.67-.18,1.23,z,.67,.06,1.7,0x243546)(0,0,-s*.75)
-        box(x+2.38,.71,z+s*.63,.06,.24,.47,0xffd791,cube,lamp)
-      }
+      const kind=kinds[Math.floor(Math.random()*kinds.length)],taxi=city&&kind==='sedan'&&Math.random()<.6
+      const look:Look={color:taxi?0xd8961f:paints[Math.floor(Math.random()*paints.length)],taxi,face:Math.random()<.5?1:-1}
+      const {length,wide}=car(kind,yard,extra,x,z,look)
+      obstacles.push(new T.Box3(new V(x-length/2,0,z-wide/2),new V(x+length/2,.95,z+wide/2)))
     }else if(island){
       for(const s of [-1,1]){
         box(x+s*1.35,.27,z,1.1,.41,2.4,ivory)
@@ -227,19 +178,14 @@ function district(scene:T.Scene,id:number){
     box(x,.02,z,.34+Math.random(),.09+Math.random()*.31,.53,0xab8058,oval)
   }
   scene.add(shadow.bake(false))
-  const car=new Model()
-  car.box(0,.65,0,4.9,.81,2,city?0xe4a338:facade)
-  car.box(0,1.32,0,2.8,.64,1.8,glass)
-  car.box(0,1.68,0,2.84,.12,1.89,ivory)
-  for(const s of [-1,1]){
-    car.part(s*1.58,.44,0,.84,2.1,.84,dark,pipe)(Math.PI/2)
-    car.box(2.46,.78,s*.71,.04,.22,.46,0xffefbf,cube,lamp)
-  }
-  scene.add(yard.bake(),car.bake(false))
+  const ride=drivable(city?'sedan':neon?'sedan':desert?'pickup':'suv',{color:city?0xd8961f:neon?0x15181e:desert?0xc9b48c:0x9c2d22,taxi:city,night},quality>1)
+  scene.add(yard.bake(),extra.bake(false),garden.grow(quality>0),ride.model)
   const {burst,dust}=debris(scene,ivory)
-  return {sky,yard,obstacles,cover:[yard,car] as T.Object3D[],traffic:island?[]:[73],burst,dust,
+  return {sky,yard,obstacles,cover:[yard,ride.model] as T.Object3D[],traffic:island?[]:[73],burst,dust,
     update(t:number){
-      car.position.set(island?200:(t*5+12)%110-55,0,-73)
+      sway(t)
+      const along=island?200:(t*5+12)%110-55
+      ride.model.position.set(along,0,-73);ride.roll(along)
       if(ice){
         const x=(t*4+75)%202-101
         gondola.position.set(x,21.5-x*23/202,-145)
@@ -257,13 +203,14 @@ function halo(){
 type Place={sky:T.Texture,yard:Model,obstacles:T.Box3[],cover:T.Object3D[],traffic:number[],burst(p:T.Vector3,size?:number):void,dust(dt:number):void,
   update(t:number):void,lanes?:number[][],long?:boolean,breeze?(x:number,z:number):void}
 export function world(scene:T.Scene,c:Contract,quality:number){
-  const long=c.map===6,base:Place=long?canyon(scene):c.map?district(scene,c.map):harbor(scene)
+  const long=c.map===6,base:Place=long?canyon(scene):c.map?district(scene,c.map,c.weather,quality):harbor(scene)
   const climate=c.weather,rain=climate===2,snow=climate===4
   const tint=[0xffffff,0xffc28e,0xa0b0d7,0xcddef5,0xc4d3ff,0x596da0][climate]
   const skyColor=[0xb7cfe0,0xfcb689,0x526581,0xc5cfd7,0xc5d5e8,0x131e3b][climate]
   scene.background=new T.Color(skyColor)
   scene.fog=new T.FogExp2(skyColor,[.0021,.0026,.0048,.009,.0054,.003][climate]*(long?.2:1))
   const sun=scene.children.find(o=>o instanceof T.DirectionalLight) as T.DirectionalLight
+  reflections(skies[c.map],skyColor,[0x6d6259,0x938e88,0xc99a63,0xc3d3de,0x33364a,0xddcdb3,0xb07a50][c.map],climate===5?.35:climate>1?.7:1)
   const size=[512,1024,2048,4096][quality]
   sun.shadow.mapSize.set(size,size);sun.color.setHex(tint)
   sun.intensity=[2.5,3.45,1.25,1.35,1.86,1.9][climate]

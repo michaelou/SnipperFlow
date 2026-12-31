@@ -1,6 +1,8 @@
 import * as T from 'three'
 import {activity} from './activity'
 import {Model,cube,pipe,lamp} from './model'
+import {lorry} from './cars'
+import {pane,slab} from './facades'
 
 const V=T.Vector3
 function texture(w:number,h:number,paint:(c:CanvasRenderingContext2D)=>void){
@@ -159,20 +161,22 @@ export function harbor(scene:T.Scene){
   }
   function warehouse(x:number,z:number,w:number,h:number){
     shade(x,z,w,13)
-    box(x,h/2,z,w,h,13,0x807d75)
+    slab(yard,x,h/2,z,w,h,13,0xa09b90,'siding');box(x,.35,z,w+.3,.7,13.3,0x77736b)
     for(const side of [-1,1]){
       const wall=x+side*w/2
       for(let i=-6;i<=6;i++){
         box(wall,h/2,z+i,.24,h,.11,steel)
-        if(i%2===0)box(wall,h-1.6,z+i,.25,1.3,1.78,0x283342)
+        if(i%2===0)pane(yard,wall+side*.17,h-1.6,z+i,1.78,1.3,side*Math.PI/2,{lit:rand()>.6?.8:0})
       }
     }
-    for(let i=-w/2;i<w/2;i+=.42)box(x+i,h/2,z+6.53,.08,h,.09,0x666360)
     for(let i=-w/2+3;i<w/2;i+=7){
       box(x+i,2.25,z+6.6,4.7,4.5,.15,charcoal)
       for(let j=0;j<20;j++)box(x+i,.23*j,z+6.69,4.55,.19,.09,steel)
       box(x+i,5,z+6.8,1,.12,.33,0xffd69f,cube,lamp)
-      for(let n=-2;n<=2;n++)box(x+i+n,h-1.6,z+6.6,.9,1.3,.12,rand()>.86?0xd39b60:0x263645)
+      box(x+i,4.58,z+6.7,5,.2,.3,yellow);for(const n of [-1,1])box(x+i+n*2.45,2.25,z+6.66,.2,4.5,.24,yellow)
+      for(const n of [-1,1])box(x+i+n*2.75,.55,z+7,.22,1.1,.22,yellow,pipe)
+      box(x+i,h-1.6,z+6.52,4.9,1.5,.12,charcoal)
+      for(let n=-2;n<=2;n++)pane(yard,x+i+n*.95,h-1.6,z+6.6,.86,1.3,0,{lit:rand()>.5?.8:0})
     }
     box(x,h,z,w+.65,.32,13.7,steel)
     for(let i=-w/2;i<w/2;i+=1.2)box(x+i,h+.18,z,.09,.09,13.7,0x565960)
@@ -271,25 +275,14 @@ export function harbor(scene:T.Scene){
     }
   }
   scene.add(yard.bake(),grime.bake(false))
-  const truck=new Model()
-  truck.box(0,.78,0,8,.35,2.5,charcoal)
-  truck.box(2.85,1.8,0,2.1,2.4,2.45,ivory)
-  truck.box(3,2.25,0,1.7,.8,2.5,0x293443)
-  truck.box(-1.3,2.1,0,6,2.3,2.5,0x9a5836,cube,mats[1])
-  truck.box(3.82,1.2,0,.39,.45,2.48,steel)
-  for(const k of [-1,1]){
-    truck.box(4.05,1.23,k*.93,.08,.28,.46,0xffebb5,cube,lamp)
-    truck.box(3.68,2.2,k*1.39,.16,.4,.21,charcoal)
-    truck.box(2.48,1.64,k*1.24,.34,.075,.05,steel)
-  }
-  for(const x of [-3,-2,2.8])truck.part(x,.55,0,1.1,2.6,1.1,charcoal,pipe)(Math.PI/2)
-  truck.bake(false);scene.add(truck)
+  const {model:truck,roll}=lorry(mats[1],true);scene.add(truck)
   const life=activity(scene)
   return {sky,yard,truck,obstacles,cover:[yard,truck,life.forklift],traffic:[78,103],burst:life.burst,dust:life.dust,
     update(t:number){
       tide.value=t
       sea.offset.set(.021*t,.035*t)
-      truck.position.set((t*3.2+40)%156-78,0,-78)
+      const along=(t*3.2+40)%156-78
+      truck.position.set(along,0,-78);roll(along)
       ship.position.set(65*Math.sin(t*.012),Math.sin(t*.83)*.22,0)
       for(const {frame,ropes,x,z,s} of lifts){
         const phase=t*.29+x*.32

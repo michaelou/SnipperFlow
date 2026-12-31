@@ -1,5 +1,7 @@
 import * as T from 'three'
 import {Model,pipe,oval,cube,lamp} from './model'
+import {dumper,haulWheels,hauling} from './cars'
+import {pane,slab} from './facades'
 import {debris} from './debris'
 import {skies} from './content'
 
@@ -78,10 +80,18 @@ export function canyon(scene:T.Scene){
   }
   road(-345,9);road(-430,11);road(-515,9)
   function cabin(x:number,z:number,color:number){
-    box(x,1.35,z,12,2.7,3,color);box(x,2.78,z,12.4,.16,3.4,ivory);solid(x,z,12,2.7,3)
-    for(const k of [-4,-1.4,3.6])box(x+k,1.6,z+1.52,1.3,.9,.05,0x35454d)
-    box(x+1.2,1.05,z+1.52,.95,2,.05,dark)
-    box(x-4.6,3.2,z,1.4,.7,1.1,steel)
+    slab(yard,x,1.45,z,12,2.5,3,color,'siding');box(x,.12,z,11.6,.24,2.7,dark);box(x,2.78,z,12.4,.16,3.4,ivory);solid(x,z,12,2.7,3)
+    for(const s of [-1,1]){box(x+s*5.97,1.45,z+1.52,.12,2.5,.06,ivory);box(x,1.45+s*1.2,z+1.52,12,.1,.06,ivory)}
+    for(const k of [-4,-1.4,3.6]){
+      pane(yard,x+k,1.65,z+1.55,1.3,.95,0,{lit:rand()<.35?.7:0,homes:true})
+      for(const s of [-1,1]){box(x+k+s*.69,1.65,z+1.56,.09,1.1,.08,ivory);box(x+k,1.65+s*.52,z+1.56,1.46,.09,.08,ivory)}
+      box(x+k,1.65,z+1.57,.04,.95,.05,ivory);box(x+k,2.28,z+1.8,1.6,.05,.6,steel)
+    }
+    box(x+1.2,1.28,z+1.52,1.1,2.1,.06,ivory);box(x+1.2,1.24,z+1.56,.92,2,.05,dark);pane(yard,x+1.2,1.75,z+1.6,.5,.6,0)
+    box(x+1.55,1.2,z+1.62,.05,.16,.06,0xb9bdc0);for(const i of [0,1])box(x+1.2,.09+i*.1,z+1.95-i*.2,1.3,.1,.5,steel)
+    box(x+1.2,2.5,z+1.6,.3,.1,.12,0xffe2ae,cube,lamp)
+    box(x-4.6,3.2,z,1.4,.7,1.1,0xa3a49e);for(let i=0;i<4;i++)box(x-4.6,3+i*.13,z+.56,1.2,.05,.03,dark)
+    box(x+4.8,4,z-.6,.06,2.4,.06,dark,pipe);for(const i of [0,1])box(x+4.8,4.6+i*.4,z-.6,.9-i*.3,.04,.04,dark)
   }
   function crate(x:number,z:number,h:number){
     box(x,h/2,z,1.4,h,1.4,0x916b43);solid(x,z,1.4,h,1.4)
@@ -95,14 +105,7 @@ export function canyon(scene:T.Scene){
     for(let row=0;row<3;row++)for(let i=0;i<5-row;i++)yard.part(x,.42+row*.7,z+(i-(4-row)/2)*.82,.78,9,.78,row%2?0x8b867f:steel,pipe)(0,0,Math.PI/2)
     solid(x,z,9,2.1,4)
   }
-  function truck(x:number,z:number,parent=yard){
-    const part=parent.box.bind(parent)
-    part(x,1.5,z,8.4,.7,3.6,yellow);part(x-1,3.1,z,6,2.5,4.2,yellow);part(x+1.6,4.5,z,3.4,.3,4.3,yellow)
-    part(x+3.3,2.7,z,1.9,2,3.4,0xc88822);part(x+4.28,3.1,z,.06,.9,2.8,0x23343c)
-    part(x-1,4.3,z,5.6,.5,3.7,0x81573c)
-    for(const [dx,s] of [[-2.6,-1],[-2.6,1],[2.9,-1],[2.9,1]])parent.part(x+dx,1.15,z+s*1.75,2.3,1.1,2.3,0x1c1b1b,pipe)(Math.PI/2)
-    for(const s of [-1,1])part(x+4.3,1.6,z+s*1.2,.06,.3,.5,0xffedb8,cube,lamp)
-  }
+  function truck(x:number,z:number){dumper(yard,x,z,0x81573c);haulWheels(yard,x,z)}
   // Rows stand just beyond each patrol, so people have somewhere to run.
   cabin(-52,-321,0x4d6a70);cabin(38,-323,0xb9b09c);crate(-30,-323,1.7);crate(-28.3,-323.4,1.1);drums(-6,-322);pipes(12,-326);truck(84,-329);solid(84,-329,8.4,4.6,4.2)
   cabin(-98,-399,0xa7503a);pipes(-66,-402);drums(-48,-402);crate(-27,-401,1.9);truck(-10,-404);solid(-10,-404,8.4,4.6,4.2);cabin(22,-397,0xc9bfa6);crate(38,-405,1.5);pipes(64,-406);cabin(100,-401,0x4d6a70)
@@ -132,7 +135,7 @@ export function canyon(scene:T.Scene){
     sock.position.y=6.7;mast.add(sock.bake(false));scene.add(mast.bake(false))
     return sock
   })
-  const hauler=new Model();truck(0,0,hauler);scene.add(hauler.bake(false))
+  const {model:hauler,roll}=hauling(0x81573c,true);scene.add(hauler)
   const {burst,dust}=debris(scene,0xd8a679)
   return {sky,yard,obstacles,cover:[yard,hauler] as T.Object3D[],burst,dust,lanes,traffic:[430],long:true,
     breeze(x:number,z:number){
@@ -141,6 +144,6 @@ export function canyon(scene:T.Scene){
         s.rotation.set(0,Math.atan2(-z,x)+Math.sin(performance.now()*.002+i*2)*.12,-1.35*Math.exp(-speed*.42),'YXZ')
       })
     },
-    update(t:number){hauler.position.set((t*6+40)%250-125,0,-430)}
+    update(t:number){const along=(t*6+40)%250-125;hauler.position.set(along,0,-430);roll(along)}
   }
 }
